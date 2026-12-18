@@ -136,7 +136,7 @@
             <textarea id="filter-instruction" rows="2" placeholder="例如：出一箱XP22MK3砂，一箱KL52MAX筒红，第27箱，还有3箱KL52-IR"
               class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-[#1E3A8A]"></textarea>
           </div>
-          <div class="mt-2 rounded-xl border border-blue-200 bg-blue-50/60 p-3 space-y-2"><label class="block text-xs font-semibold text-slate-800">AI 识图接口（密钥仅保存在当前浏览器会话）</label><div class="flex flex-wrap gap-2"><input id="ocr-key-input" type="password" autocomplete="off" placeholder="粘贴 Gemini API Key" class="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white" /><button type="button" onclick="saveOcrKey()" class="rounded-lg bg-slate-800 px-3 py-2 text-xs font-semibold text-white">保存密钥</button><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="self-center text-xs text-blue-700 underline">获取 API Key</a></div><div id="ocr-status" class="text-[11px] text-slate-600">按本次出货筛选指令识别；不确定项会暂停并提示核对，不会用演示数据代替。</div></div>
+          <div class="mt-2 rounded-xl border border-blue-200 bg-blue-50/60 p-3 space-y-2"><div class="text-xs font-semibold text-slate-800">免密本地识图</div><div id="ocr-status" class="text-[11px] text-slate-600">无需登录、无需 API Key。图片在当前浏览器内进行 OCR，不会上传到 AI 服务；手写内容识别可能需要人工核对。</div><textarea id="factory-ocr-text" rows="5" placeholder="识别出的原始文字会显示在这里。先核对原箱号、SKU、箱数和箱规，再决定是否填入明细。" class="w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs"></textarea><div class="text-[10px] text-slate-500">说明：本地 OCR 可读印刷文字；手写字、划线和复杂混装表格无法保证完全准确，因此不会擅自生成未经确认的装箱数据。</div></div>
         </div>
 
         <!-- ② 亚马逊装箱单上传 -->
@@ -832,59 +832,36 @@
     }
 
     function ocrStatus(message) { const el = document.getElementById('ocr-status'); if (el) el.textContent = message; }
-    function saveOcrKey() {
-      const key = (document.getElementById('ocr-key-input')?.value || '').trim();
-      if (!key) { ocrStatus('请先粘贴 Gemini API Key。'); return; }
-      sessionStorage.setItem('fba_gemini_api_key', key);
-      ocrStatus('密钥已保存在当前浏览器会话，不会同步到云端。');
+    async function loadLocalTesseract() {
+      if (window.Tesseract) return window.Tesseract;
+      await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'; script.onload = resolve; script.onerror = () => reject(new Error('OCR组件加载失败，请检查网络后刷新页面')); document.head.appendChild(script); });
+      if (!window.Tesseract) throw new Error('本地OCR组件不可用'); return window.Tesseract;
     }
-    function normalizeOcrAlias(value) {
-      return String(value || '').trim().replace(/[\\s　_-]/g, '').replace(/简红/g, '筒红').replace(/简绿/g, '筒绿').replace(/KL52IR/gi, 'KL52-IR').replace(/MX22MK3/g, 'XP22MK3');
-    }
-    function resolveOcrSku(alias) {
-      const norm = normalizeOcrAlias(alias).toLowerCase();
-      const found = skuDatabase.filter(s => normalizeOcrAlias(s.alias).toLowerCase() === norm || normalizeOcrAlias(s.amazonSku).toLowerCase() === norm);
-      return found.length === 1 ? found[0] : null;
+    function extractInstructionKeywords(instruction) {
+      const normalized = normalizeOcrAlias(instruction).toLowerCase();
+      return skuDatabase.filter(s => normalized.includes(normalizeOcrAlias(s.alias).toLowerCase()) || normalized.includes(normalizeOcrAlias(s.amazonSku).toLowerCase()));
     }
     async function runFactoryOcrExtraction() {
       const image = zoneImages.factory;
-      if (!image || !image.base64) { showToast('请先上传或粘贴工厂装箱单图片', 'warn'); return; }
-      const filterInstruction = (document.getElementById('filter-instruction')?.value || '').trim();
-      if (!filterInstruction) { ocrStatus('请先填写本次实际出货 SKU、箱数或原箱号。'); showToast('请先填写本次出货筛选指令', 'warn'); return; }
-      const key = sessionStorage.getItem('fba_gemini_api_key') || (document.getElementById('ocr-key-input')?.value || '').trim();
-      if (!key) { ocrStatus('请先设置 Gemini API Key。'); showToast('未设置识图密钥', 'warn'); return; }
+      if (!image?.base64) { showToast('请先上传或粘贴工厂装箱单图片', 'warn'); return; }
+      const instruction = (document.getElementById('filter-instruction')?.value || '').trim();
+      if (!instruction) { ocrStatus('请先填写本次出货筛选指令。'); showToast('请先填写筛选指令', 'warn'); return; }
       const btn = document.querySelector('button[onclick="runFactoryOcrExtraction()"]');
-      if (btn) { btn.disabled = true; btn.textContent = 'AI 正在按本次出货指令识别…'; }
-      ocrStatus('正在识别图片，并严格按本次出货筛选指令筛选 SKU、原箱号、箱数和单箱件数…');
-      const skuList = skuDatabase.map(s => s.alias + '（' + s.amazonSku + '）').join('\n');
-      const prompt = '你是严格的FBA工厂装箱单识别和出货筛选引擎。必须依据图片原文，不得使用示例数据，不得猜测或虚构。\n' +
-        'SKU对照库（只允许使用这些标准简称和Amazon SKU）：\n' + skuList + '\n' +
-        '本次出货筛选指令：' + filterInstruction + '\n' +
-        '规则：1. 先读出有效装箱行，再只输出指令要求的SKU、原箱号和箱数，未要求的SKU不输出。2. 整行划掉或作废的记录忽略；被划掉字段有明确重写值时采用新值。3. 指定原箱号必须按原箱号定位；指定SKU箱数不得超过图片可确认数量。4. KL52MAX筒红可能手写成简红；XP22MK3砂可能误写MX22MK3砂；KL52IR对应KL52-IR；无法唯一匹配时不得猜。5. 通常=62表示单箱62件；只有原单明确写多箱总数才拆分。6. 混装箱多SKU分行，同箱首行mixed=false、boxCount=1并保留真实重量尺寸，后续行mixed=true、boxCount=0且重量尺寸为0。7. 尺寸顺序长宽高，重量kg，尺寸cm。8. 箱号、SKU、件数、重量或尺寸无法确认，必须status=needs_review且rows为空。9. 只有全部筛选条件有图片依据才status=ok。\n' +
-        '只返回JSON：{"status":"ok或needs_review","issues":["核对问题"],"rows":[{"mixed":false,"boxLabel":"原箱号","boxCount":1,"alias":"标准简称","amazonSku":"准确SKU","qtyPerBox":62,"weightKg":21.1,"l":56,"w":48,"h":33,"evidence":"图片原文依据"}]}。没有符合条件的记录也返回needs_review和空rows。';
+      if (btn) { btn.disabled = true; btn.textContent = '正在本地识图…'; }
+      ocrStatus('正在加载本地 OCR 并识别图片。图片不会发送到 Gemini 或其他 AI 服务。');
       try {
-        const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(key);
-        const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: image.mime, data: image.base64 } }] }], generationConfig: { responseMimeType: 'application/json' } }) });
-        const data = await response.json();
-        if (!response.ok) throw new Error((data.error && data.error.message) || ('Gemini请求失败 HTTP ' + response.status));
-        const raw = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
-        if (!raw) throw new Error('模型没有返回识别内容');
-        const result = JSON.parse(raw);
-        if (result.status !== 'ok' || !Array.isArray(result.rows) || !result.rows.length) {
-          const issues = Array.isArray(result.issues) ? result.issues : ['识别结果存在不确定项'];
-          ocrStatus('未写入明细，需要核对：' + issues.join('；')); showToast('识别存在不确定项，已暂停自动填入', 'warn'); return;
-        }
-        const mapped = result.rows.map(row => {
-          const match = resolveOcrSku(row.alias);
-          if (!match || match.amazonSku !== String(row.amazonSku || '').trim()) throw new Error('SKU映射不确定：' + row.alias + ' / ' + row.amazonSku);
-          const mixed = !!row.mixed;
-          return { id: 'ocr_' + Math.random().toString(36).slice(2,10), mixed, boxLabel: String(row.boxLabel || ''), boxCount: mixed ? 0 : Number(row.boxCount) || 0, alias: match.alias, amazonSku: match.amazonSku, skuConfirmed: false, qtyPerBox: Number(row.qtyPerBox) || 0, weightKg: mixed ? 0 : Number(row.weightKg) || 0, l: mixed ? 0 : Number(row.l) || 0, w: mixed ? 0 : Number(row.w) || 0, h: mixed ? 0 : Number(row.h) || 0 };
-        });
-        if (mapped[0]) mapped[0].mixed = false;
-        packingRows = mapped; syncStaOrderFromRows(false); renderAll();
-        ocrStatus('已按本次出货筛选指令提取 ' + mapped.length + ' 行。请核对箱号、数量和箱规后再导出。');
-        showToast('已按本次出货筛选指令识别，请核对结果', 'success');
-      } catch (err) { console.error(err); ocrStatus('识别失败：' + err.message); showToast('识图失败：' + err.message, 'error'); }
+        const Tesseract = await loadLocalTesseract();
+        const result = await Tesseract.recognize('data:' + image.mime + ';base64,' + image.base64, 'chi_sim+eng', { logger: m => { if (m.status === 'recognizing text') ocrStatus('本地识图中：' + Math.round((m.progress || 0) * 100) + '%'); } });
+        const raw = String(result.data?.text || '').trim();
+        const output = document.getElementById('factory-ocr-text'); if (output) output.value = raw;
+        const lines = raw.split(/\\r?\\n/).map(x => x.trim()).filter(Boolean);
+        const matchedSkus = extractInstructionKeywords(instruction);
+        const normalizedInstruction = normalizeOcrAlias(instruction).toLowerCase();
+        const filtered = matchedSkus.length ? lines.filter(line => matchedSkus.some(s => { const a=normalizeOcrAlias(s.alias).toLowerCase(); const k=normalizeOcrAlias(s.amazonSku).toLowerCase(); const n=normalizeOcrAlias(line).toLowerCase(); return n.includes(a) || n.includes(k) || (a.includes('xp22mk3') && n.includes('xp22mk3')) || (a.includes('kl52') && n.includes('kl52')); })) : lines;
+        const note = matchedSkus.length ? ('筛选指令中识别到SKU：' + matchedSkus.map(s => s.alias).join('、') + '。候选原文行：\\n' + (filtered.join('\\n') || '未找到明确匹配行。')) : '筛选指令中的SKU未能与基础资料库唯一匹配，请检查简称或先更新SKU资料库。';
+        ocrStatus('本地 OCR 完成。以下仅为文字识别和候选行，不会自动填入出货明细；请核对原图中的箱号、数量、划线和箱规。\\n' + note);
+        showToast('本地识图完成，请核对原文和筛选候选', 'success');
+      } catch (err) { console.error(err); ocrStatus('识图失败：' + err.message); showToast('本地识图失败：' + err.message, 'error'); }
       finally { if (btn) { btn.disabled = false; btn.textContent = '✨ AI 智能识别工厂装箱单'; } }
     }
     function runAmazonOcrExtraction() {
