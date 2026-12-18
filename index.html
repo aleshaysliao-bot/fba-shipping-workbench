@@ -673,38 +673,40 @@
     }
 
     function setupGlobalPasteAndDrag() {
-      ['dragenter', 'dragover'].forEach(type => {
-        document.addEventListener(type, e => {
-          if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
-          e.preventDefault();
-          const zone = e.target.closest && e.target.closest('[id^="dropzone-"]');
-          if (zone) zone.classList.add('dropzone-active');
-        }, true);
-      });
-      document.addEventListener('dragleave', e => {
-        const zone = e.target.closest && e.target.closest('[id^="dropzone-"]');
+      // Capture file drops at window level; some browser shells omit "Files" from dataTransfer.types.
+      const hasFiles = dt => !!(dt && ((dt.files && dt.files.length) || Array.from(dt.items || []).some(item => item.kind === 'file')));
+      const findDropTarget = e => {
+        const el = document.elementFromPoint(e.clientX, e.clientY) || e.target;
+        const zone = el && el.closest ? el.closest('#dropzone-factory, #dropzone-amazon') : null;
+        return zone ? zone.id.replace('dropzone-', '') : activePasteTarget;
+      };
+      ['dragenter', 'dragover'].forEach(type => window.addEventListener(type, e => {
+        if (!hasFiles(e.dataTransfer)) return;
+        e.preventDefault();
+        try { e.dataTransfer.dropEffect = 'copy'; } catch (_) {}
+        const target = findDropTarget(e);
+        document.getElementById('dropzone-' + target)?.classList.add('dropzone-active');
+      }, true));
+      window.addEventListener('dragleave', e => {
+        const zone = e.target && e.target.closest ? e.target.closest('#dropzone-factory, #dropzone-amazon') : null;
         if (zone && (!e.relatedTarget || !zone.contains(e.relatedTarget))) zone.classList.remove('dropzone-active');
       }, true);
-      document.addEventListener('drop', e => {
-        if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
+      window.addEventListener('drop', e => {
+        if (!hasFiles(e.dataTransfer)) return;
         e.preventDefault(); e.stopPropagation();
-        document.querySelectorAll('[id^="dropzone-"]').forEach(z => z.classList.remove('dropzone-active'));
-        const zone = e.target.closest && e.target.closest('[id^="dropzone-"]');
-        const target = zone ? zone.id.replace('dropzone-', '') : activePasteTarget;
-        const file = Array.from(e.dataTransfer.files || []).find(f => (f.type || '').startsWith('image/'));
+        const target = findDropTarget(e);
+        document.querySelectorAll('#dropzone-factory, #dropzone-amazon').forEach(z => z.classList.remove('dropzone-active'));
+        const files = Array.from(e.dataTransfer.files || []);
+        const file = files.find(f => (f.type || '').startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name || ''));
         if (file) loadImageFileToTarget(file, target);
-        else showToast('请拖入 JPG、PNG 或 WEBP 图片文件', 'warn');
+        else showToast('没有检测到图片文件，请拖入 JPG、PNG 或 WEBP 图片', 'warn');
       }, true);
       document.addEventListener('paste', e => {
         const items = e.clipboardData?.items || [];
         for (const item of items) {
           if (item.type && item.type.startsWith('image/')) {
             const file = item.getAsFile();
-            if (file) {
-              loadImageFileToTarget(file, activePasteTarget);
-              e.preventDefault();
-              break;
-            }
+            if (file) { loadImageFileToTarget(file, activePasteTarget); e.preventDefault(); break; }
           }
         }
       });
