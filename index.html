@@ -888,21 +888,8 @@
       finally { if (btn) { btn.disabled = false; btn.textContent = '✨ AI 智能识别工厂装箱单'; } }
     }
     function runAmazonOcrExtraction() {
-      const base = packingRows.length > 0 ? packingRows : getDefaultSampleRows();
-      const seen = new Set();
-      const ordered = [];
-      base.forEach(r => {
-        const sku = r.amazonSku || r.alias;
-        if (!sku || seen.has(sku)) return;
-        seen.add(sku);
-        const totalQty = (r.mixed ? 1 : Math.max(1, Number(r.boxCount) || 1)) * (Number(r.qtyPerBox) || 0);
-        ordered.push({ sku, alias: r.alias, expectedQty: totalQty, confirmed: false });
-      });
-      staSkuOrder = ordered;
-      renderAll();
-      showToast('已识别亚马逊 STA 顺序', 'success');
+      showToast('亚马逊 STA 顺序识别暂未接入真实 OCR，请先使用工厂识别结果并手动确认顺序。', 'warn');
     }
-
     function syncStaOrderFromRows(keepExisting = false) {
       const existingMap = new Map(staSkuOrder.map(item => [item.sku, item]));
       const seen = new Set();
@@ -1467,8 +1454,8 @@
     function initApp() {
       loadSkuDatabase();
       setupGlobalPasteAndDrag();
-      packingRows = getDefaultSampleRows();
-      syncStaOrderFromRows(false);
+      packingRows = [];
+      staSkuOrder = [];
       renderAll();
     }
 
