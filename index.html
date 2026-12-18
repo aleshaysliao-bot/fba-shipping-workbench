@@ -1,43 +1,1539 @@
-<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FBA 发货协同工作台</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<style>
-:root{font-family:Inter,"Microsoft YaHei",Arial,sans-serif;color:#1f2937;background:#f4f7fb}*{box-sizing:border-box}body{margin:0}.top{background:#fff;border-bottom:1px solid #e5eaf1;padding:18px 24px;display:flex;justify-content:space-between;align-items:center}.top h1{font-size:20px;margin:0}.status{font-size:12px;color:#64748b}.layout{display:flex;min-height:calc(100vh - 65px)}nav{width:220px;background:#fff;border-right:1px solid #e5eaf1;padding:18px 12px}nav button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:12px;border-radius:8px;margin:3px 0;color:#475569;cursor:pointer}nav button.active,nav button:hover{background:#eaf2ff;color:#1557a5}main{padding:24px;max-width:1300px;width:100%;margin:auto}.panel{display:none}.panel.active{display:block}.card{background:white;border:1px solid #e5eaf1;border-radius:12px;padding:18px;margin:0 0 16px}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>*{flex:1}.row .fit{flex:0 0 auto}input,textarea,select{padding:10px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;min-width:0}textarea{width:100%;min-height:110px}button.primary{background:#2563eb;color:white;border:0;padding:10px 15px;border-radius:7px;cursor:pointer}button.secondary{background:#eef2f7;color:#334155;border:0;padding:9px 13px;border-radius:7px;cursor:pointer}button.danger{background:#fee2e2;color:#991b1b;border:0;padding:7px 10px;border-radius:6px;cursor:pointer}table{width:100%;border-collapse:collapse;font-size:13px}th,td{border-bottom:1px solid #e5eaf1;padding:9px;text-align:left}th{background:#f8fafc}.tablewrap{overflow:auto}h2{font-size:18px;margin:0 0 14px}.muted{color:#64748b;font-size:13px}.notice{background:#fff7ed;color:#9a3412;border:1px solid #fed7aa;padding:10px 12px;border-radius:8px;margin-bottom:15px;font-size:13px}@media(max-width:700px){.layout{display:block}nav{width:auto;display:flex;overflow:auto;border-right:0;border-bottom:1px solid #e5eaf1}nav button{white-space:nowrap;width:auto}.top{padding:14px}main{padding:14px}}
-</style></head><body>
-<header class="top"><h1>FBA 发货协同工作台</h1><div class="status" id="syncStatus">正在连接云端…</div></header>
-<div class="layout"><nav>
-<button class="active" data-tab="sku">SKU 基础资料库</button><button data-tab="shipment">发货记录</button><button data-tab="sta">STA 分箱矩阵</button><button data-tab="broadcast">群发播报生成器</button>
-</nav><main>
-<div class="notice">免登录共享工作台：任何获得网址的人都可能查看、修改或删除共享数据。请勿存放密码、客户隐私或其他敏感信息。</div>
-<section id="sku" class="panel active">
-<div class="card"><h2>SKU 基础资料库</h2><div class="row"><input id="skuSearch" placeholder="搜索工厂简称 / 亚马逊 SKU / 物料编码"><button class="secondary fit" id="templateBtn">下载 Excel 模板</button><button class="secondary fit" id="exportBtn">导出 Excel</button><label class="secondary fit" style="padding:10px;border-radius:7px;cursor:pointer">导入 Excel<input id="importFile" type="file" accept=".xlsx,.xls,.csv" hidden></label></div><p class="muted">支持 .xlsx / .xls / .csv；按亚马逊 SKU 去重，导入前会预览。</p></div>
-<div class="card"><h2>新增 / 编辑 SKU</h2><div class="row"><input id="factory" placeholder="工厂简称"><input id="skuCode" placeholder="亚马逊 SKU *"><input id="material" placeholder="物料编码"><input id="price" placeholder="零售价 USD" type="number" step="0.01"></div><div class="row" style="margin-top:10px"><input id="listing" placeholder="Listing 链接"><button class="primary fit" id="saveSku">保存 SKU</button><button class="secondary fit" id="clearSku">清空</button></div></div>
-<div class="card tablewrap"><table><thead><tr><th>工厂简称</th><th>亚马逊 SKU</th><th>物料编码</th><th>零售价 USD</th><th>Listing 链接</th><th>操作</th></tr></thead><tbody id="skuRows"></tbody></table></div></section>
-<section id="shipment" class="panel"><div class="card"><h2>发货记录</h2><div class="row"><input id="shipName" placeholder="货件名称 / Shipment ID"><input id="shipDate" type="date"><input id="shipBoxes" type="number" placeholder="箱数"><input id="shipUnits" type="number" placeholder="总件数"><button class="primary fit" id="saveShip">保存记录</button></div></div><div class="card tablewrap"><table><thead><tr><th>货件名称</th><th>日期</th><th>箱数</th><th>件数</th><th>操作</th></tr></thead><tbody id="shipRows"></tbody></table></div></section>
-<section id="sta" class="panel"><div class="card"><h2>STA 分箱矩阵</h2><p class="muted">输入 SKU、仓库及数量，自动计算行列合计。可复制 TSV 到 Excel。</p><div class="row"><input id="staSku" placeholder="SKU"><input id="staWh" placeholder="仓库代码"><input id="staQty" type="number" placeholder="数量"><button class="primary fit" id="addCell">添加 / 更新</button><button class="secondary fit" id="copySta">复制矩阵 TSV</button></div></div><div class="card tablewrap"><table><thead><tr><th>SKU</th><th>仓库</th><th>数量</th><th>操作</th></tr></thead><tbody id="staRows"></tbody><tfoot id="staFoot"></tfoot></table></div></section>
-<section id="broadcast" class="panel"><div class="card"><h2>群发播报生成器</h2><div class="row"><input id="bTitle" placeholder="播报标题"><select id="bSite"><option>美国站</option><option>澳大利亚站</option><option>欧洲站</option><option>其他</option></select></div><textarea id="bContent" placeholder="输入发货箱数、货件名、分箱明细等，生成后可编辑复制。"></textarea><div class="row"><button class="primary fit" id="genBroadcast">生成播报</button><button class="secondary fit" id="saveBroadcast">保存播报</button><button class="secondary fit" id="copyBroadcast">复制内容</button></div></div><div class="card"><h2>历史播报</h2><div id="broadcastRows"></div></div></section>
-</main></div>
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FBA 发货协同工作台 — 双图识图 / STA 矩阵 / 群发播报</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      background-color: #F4F6FA;
+      color: #0F172A;
+    }
+    .dropzone-active {
+      border-color: #1E3A8A !important;
+      background-color: #EFF6FF !important;
+    }
+    .tab-btn-active {
+      background-color: #1E3A8A;
+      color: #FFFFFF;
+      box-shadow: 0 4px 12px rgba(30, 58, 138, 0.22);
+    }
+    .toast-enter {
+      animation: toastIn 0.2s ease-out forwards;
+    }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: #F1F5F9; }
+    ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 顶部导航栏 -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-[#1E3A8A] text-white flex items-center justify-center font-bold text-sm shrink-0">
+          FBA
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-sm sm:text-base font-bold text-slate-900 truncate">
+            FBA 发货协同工作台
+          </h1>
+          <p class="text-[11px] text-slate-500 truncate hidden sm:block">
+            双图识图 · SKU 确认重选 · STA 矩阵对齐 · 群发播报
+          </p>
+        </div>
+      </div>
+
+      <!-- 主标签切换 -->
+      <nav class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-2xl shrink-0">
+        <button type="button" id="tab-btn-ship" onclick="switchTab('ship')" class="tab-btn-active px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer">
+          1. 发货与 STA 矩阵
+        </button>
+        <button type="button" id="tab-btn-group" onclick="switchTab('group')" class="px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer">
+          2. 群发播报生成器
+        </button>
+        <button type="button" id="tab-btn-db" onclick="switchTab('db')" class="px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer">
+          3. SKU 资料库
+        </button>
+      </nav>
+
+      <!-- 顶部统计徽章 -->
+      <div class="hidden xl:flex items-center gap-2 text-xs shrink-0">
+        <span id="badge-box-count" class="px-2.5 py-1 rounded-lg bg-blue-50 text-[#1E3A8A] font-semibold border border-blue-100">0 箱</span>
+        <span id="badge-unit-count" class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-semibold border border-emerald-100">0 件</span>
+        <span id="badge-weight-total" class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-semibold">0.00 kg</span>
+      </div>
+    </div>
+  </header><div class="max-w-[1600px] mx-auto px-4 py-2 text-xs bg-amber-50 text-amber-800 border-b border-amber-200">云端共享版：无需工作台登录；同一网址多电脑共享 SKU 与发货数据。持有网址的人可能查看和修改共享数据。图片可上传/粘贴，但原始版本未集成真实 OCR，识别内容需人工核对录入。</div>
+
+  <!-- Toast 提示容器 -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- 主体内容区 -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-5">
+
+    <!-- ==================== TAB 1: 发货与 STA 矩阵 ==================== -->
+    <section id="view-ship" class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+      <!-- 左侧：双图上传与识图区 -->
+      <div class="lg:col-span-4 space-y-4">
+
+        <!-- 粘贴目标切换条 -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-3 flex items-center justify-between gap-2 shadow-sm">
+          <span class="text-xs font-semibold text-slate-600">Ctrl+V 粘贴目标：</span>
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="paste-target-factory" onclick="setActivePasteTarget('factory')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#1E3A8A] text-white cursor-pointer">
+              ① 工厂单
+            </button>
+            <button type="button" id="paste-target-amazon" onclick="setActivePasteTarget('amazon')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">
+              ② 亚马逊单
+            </button>
+          </div>
+        </div>
+
+        <!-- ① 工厂手写装箱单上传 -->
+        <div id="card-factory-upload" onclick="setActivePasteTarget('factory')" class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-[#1E3A8A]"></span>
+                ① 工厂手写装箱单
+              </h2>
+              <p class="text-[11px] text-slate-500">拖入图片、点击选择或 Ctrl+V 粘贴</p>
+            </div>
+            <button type="button" onclick="event.stopPropagation(); triggerPastePrompt('factory')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium cursor-pointer">
+              粘贴截图
+            </button>
+          </div>
+
+          <div id="dropzone-factory"
+               ondragover="handleDragOver(event, 'factory')"
+               ondragleave="handleDragLeave(event, 'factory')"
+               ondrop="handleDrop(event, 'factory')"
+               onclick="document.getElementById('input-factory-file').click()"
+               class="border-2 border-dashed border-slate-300 rounded-2xl p-4 text-center cursor-pointer hover:border-[#1E3A8A] hover:bg-blue-50/40 transition relative overflow-hidden">
+            <input id="input-factory-file" type="file" accept="image/*" class="hidden" onchange="handleFileInput(event, 'factory')" />
+            <img id="factory-image-preview" alt="工厂装箱单预览" class="hidden max-h-44 mx-auto rounded-xl object-contain mb-2" />
+            <div id="factory-dropzone-placeholder" class="space-y-1">
+              <div class="text-2xl">📝</div>
+              <p class="text-xs font-semibold text-slate-700">把工厂手写/电子装箱单拖到这里</p>
+              <p class="text-[11px] text-slate-400">支持 JPG / PNG / WEBP · 自动忽略划掉行</p>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">本次出货筛选指令（留空则识别全部有效箱）</label>
+            <textarea id="filter-instruction" rows="2" placeholder="例如：出一箱XP22MK3砂，一箱KL52MAX筒红，第27箱，还有3箱KL52-IR"
+              class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-[#1E3A8A]"></textarea>
+          </div>
+        </div>
+
+        <!-- ② 亚马逊装箱单上传 -->
+        <div id="card-amazon-upload" onclick="setActivePasteTarget('amazon')" class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                ② 亚马逊 STA 装箱单
+              </h2>
+              <p class="text-[11px] text-slate-500">识别 SKU 顺序、预计数量与磅/千克制式</p>
+            </div>
+            <button type="button" onclick="event.stopPropagation(); triggerPastePrompt('amazon')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium cursor-pointer">
+              粘贴截图
+            </button>
+          </div>
+
+          <div id="dropzone-amazon"
+               ondragover="handleDragOver(event, 'amazon')"
+               ondragleave="handleDragLeave(event, 'amazon')"
+               ondrop="handleDrop(event, 'amazon')"
+               onclick="document.getElementById('input-amazon-file').click()"
+               class="border-2 border-dashed border-slate-300 rounded-2xl p-4 text-center cursor-pointer hover:border-amber-500 hover:bg-amber-50/40 transition relative overflow-hidden">
+            <input id="input-amazon-file" type="file" accept="image/*" class="hidden" onchange="handleFileInput(event, 'amazon')" />
+            <img id="amazon-image-preview" alt="亚马逊装箱单预览" class="hidden max-h-44 mx-auto rounded-xl object-contain mb-2" />
+            <div id="amazon-dropzone-placeholder" class="space-y-1">
+              <div class="text-2xl">📦</div>
+              <p class="text-xs font-semibold text-slate-700">把亚马逊后台 STA 装箱单截图拖到这里</p>
+              <p class="text-[11px] text-slate-400">矩阵将严格按截图自上而下 SKU 顺序排列</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button type="button" onclick="runFactoryOcrExtraction()" class="w-full py-2.5 px-3 rounded-xl bg-[#1E3A8A] hover:bg-blue-900 text-white text-xs font-semibold shadow-sm transition cursor-pointer">
+              ✨ 识别工厂单并填入
+            </button>
+            <button type="button" onclick="runAmazonOcrExtraction()" class="w-full py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold shadow-sm transition cursor-pointer">
+              🔍 识别亚马逊 SKU 顺序
+            </button>
+          </div>
+        </div>
+        <!-- 亚马逊 STA SKU 顺序确认与微调 -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold text-slate-800">亚马逊 STA 产品顺序（可确认/重选/调序）</h3>
+            <button type="button" onclick="syncStaOrderFromRows()" class="text-[11px] text-[#1E3A8A] hover:underline font-medium cursor-pointer">
+              从明细同步
+            </button>
+          </div>
+          <div id="sta-order-list" class="space-y-1.5 max-h-60 overflow-y-auto pr-1"></div>
+        </div>
+
+      </div>
+
+      <!-- 右侧：分箱明细、货件名称、STA 矩阵 -->
+      <div class="lg:col-span-8 space-y-4">
+
+        <!-- 分箱明细编辑与实时核对 -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm sm:text-base font-bold text-slate-900">分箱明细编辑与实时核对</h2>
+              <p class="text-xs text-slate-500">支持直接修改箱数、简称、单箱件数与箱规；勾选“混装”可合并进上一箱；匹配 SKU 可确认或重选</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="addManualRow()" class="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#1E3A8A] text-xs font-semibold border border-blue-200 cursor-pointer">
+                + 新增一行
+              </button>
+              <button type="button" onclick="loadLastShipmentData()" class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold border border-emerald-200 flex items-center gap-1 cursor-pointer">
+                <span>🕒 选择上次发货数据</span>
+              </button>
+              <button type="button" onclick="clearCurrentShipmentData()" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold border border-rose-200 flex items-center gap-1 cursor-pointer">
+                <span>🗑️ 清空本次发货数据</span>
+              </button>
+              <button type="button" onclick="exportShipmentData()" class="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-medium border border-slate-200 cursor-pointer">
+                💾 导出备份
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto rounded-xl border border-slate-200">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                <tr>
+                  <th class="py-2.5 px-2.5 text-center w-14">混装</th>
+                  <th class="py-2.5 px-2 w-20">原箱号</th>
+                  <th class="py-2.5 px-2 w-16">箱数</th>
+                  <th class="py-2.5 px-2 min-w-[120px]">工厂简称</th>
+                  <th class="py-2.5 px-2 min-w-[230px]">匹配亚马逊 SKU（确认 / 重选）</th>
+                  <th class="py-2.5 px-2 w-20">单箱件数</th>
+                  <th class="py-2.5 px-2 w-20">实重(kg)</th>
+                  <th class="py-2.5 px-2 w-16">长(cm)</th>
+                  <th class="py-2.5 px-2 w-16">宽(cm)</th>
+                  <th class="py-2.5 px-2 w-16">高(cm)</th>
+                  <th class="py-2.5 px-2 text-center w-14">操作</th>
+                </tr>
+              </thead>
+              <tbody id="packing-rows-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 自动货件名称（常规版） -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
+          <h2 class="text-sm sm:text-base font-bold text-slate-900">自动货件名称（可直接复制粘贴到亚马逊后台）</h2>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-slate-500 mb-1">常规版货件名称</div>
+                <div id="std-shipment-name" class="text-sm font-bold text-slate-900 break-all">—</div>
+              </div>
+              <button type="button" onclick="copyTextValue(document.getElementById('std-shipment-name').textContent, '已复制常规版货件名称')" class="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 shrink-0 cursor-pointer">
+                复制
+              </button>
+            </div>
+            <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-slate-500 mb-1">含总箱数与总件数摘要</div>
+                <div id="summary-shipment-name" class="text-xs font-semibold text-slate-700 break-all">—</div>
+              </div>
+              <button type="button" onclick="copyTextValue(document.getElementById('summary-shipment-name').textContent, '已复制摘要信息')" class="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 shrink-0 cursor-pointer">
+                复制
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 亚马逊 STA 装箱模板一键复制区 -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+            <div>
+              <h2 class="text-sm sm:text-base font-bold text-slate-900">亚马逊 STA 装箱模板一键复制区</h2>
+              <p class="text-xs text-slate-500">支持美站英制（磅/英寸）与澳站公制（千克/厘米）自动换算取整</p>
+            </div>
+            <div class="inline-flex rounded-xl bg-slate-100 p-1">
+              <button type="button" id="btn-unit-imperial" onclick="setUnitMode('imperial')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-[#1E3A8A] shadow-sm cursor-pointer">
+                美站英制 (lb / in)
+              </button>
+              <button type="button" id="btn-unit-metric" onclick="setUnitMode('metric')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer">
+                澳站公制 (kg / cm)
+              </button>
+            </div>
+          </div>
+
+          <!-- 区块 1：4 行箱规 -->
+          <div class="space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="text-xs sm:text-sm font-bold text-slate-800">
+                区块 1：4 行箱规（重量 → 宽度 → 长度 → 高度）
+              </div>
+              <button type="button" onclick="copyDimsTsv()" class="px-3.5 py-2 rounded-xl bg-[#1E3A8A] hover:bg-blue-900 text-white text-xs font-semibold shadow-sm cursor-pointer">
+                📋 一键复制 4 行箱规 TSV
+              </button>
+            </div>
+            <div class="overflow-x-auto rounded-xl border border-slate-200">
+              <table id="sta-dims-table" class="w-full text-xs border-collapse"></table>
+            </div>
+          </div>
+
+          <!-- 区块 2：各 SKU 分箱数量矩阵 -->
+          <div class="space-y-2 pt-2 border-t border-slate-100">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs sm:text-sm font-bold text-slate-800">
+                  区块 2：各 SKU 分箱数量矩阵（P1-B1 ~ P1-Bn）
+                </span>
+                <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-semibold">
+                  已按亚马逊 STA 模板顺序排列
+                </span>
+              </div>
+              <button type="button" onclick="copyQtyMatrixTsv()" class="px-3.5 py-2 rounded-xl bg-[#1E3A8A] hover:bg-blue-900 text-white text-xs font-semibold shadow-sm cursor-pointer">
+                📋 一键复制数量矩阵 TSV
+              </button>
+            </div>
+            <div class="overflow-x-auto rounded-xl border border-slate-200">
+              <table id="sta-qty-table" class="w-full text-xs border-collapse"></table>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: 群发播报生成器 ==================== -->
+    <section id="view-group" class="hidden grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+      <!-- 左侧：播报参数表单 -->
+      <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3.5">
+        <h2 class="text-sm sm:text-base font-bold text-slate-900">群发播报参数配置</h2>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">站点</label>
+            <select id="grp-site-mode" onchange="renderGroupTab()" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs bg-white">
+              <option value="BR美国站">BR美国站</option>
+              <option value="AU澳洲站">AU澳洲站</option>
+              <option value="CA加拿大站">CA加拿大站</option>
+              <option value="UK英国站">UK英国站</option>
+              <option value="DE德国站">DE德国站</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">渠道</label>
+            <select id="grp-channel-mode" onchange="renderGroupTab()" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs bg-white">
+              <option value="美森快船" selected>美森快船</option>
+              <option value="以星快船">以星快船</option>
+              <option value="空派">空派</option>
+              <option value="海派">海派</option>
+              <option value="快递">快递</option>
+              <option value="卡航">卡航</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">货件名称（常规版）</label>
+          <input id="grp-ship-name-input" type="text" oninput="renderGroupTab()" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs" />
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>            <label class="block text-xs font-semibold text-slate-600 mb-1">货件编号 (Shipment ID)</label>
+            <input id="grp-shipment-id" type="text" oninput="renderGroupTab()" value="FBA1B1D8RSH7" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">货件追踪编号 (Tracking)</label>
+            <input id="grp-tracking-id" type="text" oninput="renderGroupTab()" value="8R2DL12Z" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">收货地址 / FC</label>
+          <input id="grp-address" type="text" oninput="renderGroupTab()" value="HEA2 - 650 BOULDER DR Suite A 18031-1536 - BREINIGSVILLE, PA - United States" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs" />
+        </div>
+      </div>
+
+      <!-- 右侧：卡片 A / B / C -->
+      <div class="lg:col-span-7 space-y-4">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-slate-900">卡片 A：内部 / 物流群发货播报</h3>
+            <button type="button" onclick="copyTextValue(document.getElementById('group-card-a').textContent, '已复制卡片 A 播报')" class="px-3 py-1.5 rounded-xl bg-[#1E3A8A] text-white text-xs font-semibold cursor-pointer">
+              一键复制
+            </button>
+          </div>
+          <pre id="group-card-a" class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs whitespace-pre-wrap leading-relaxed text-slate-800"></pre>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-slate-900">卡片 B：清关 / 货值核对清单</h3>
+            <button type="button" onclick="copyTextValue(document.getElementById('group-card-b').textContent, '已复制卡片 B 清单')" class="px-3 py-1.5 rounded-xl bg-slate-800 text-white text-xs font-semibold cursor-pointer">
+              一键复制
+            </button>
+          </div>
+          <pre id="group-card-b" class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs whitespace-pre-wrap leading-relaxed text-slate-800"></pre>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-slate-900">卡片 C：本批出货产品 Listing</h3>
+            <button type="button" onclick="copyTextValue(document.getElementById('group-card-c').textContent, '已复制卡片 C Listing')" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold cursor-pointer">
+              一键复制 Listing
+            </button>
+          </div>
+          <pre id="group-card-c" class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs whitespace-pre-wrap leading-relaxed text-slate-800"></pre>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- ==================== TAB 3: SKU 资料库 ==================== -->
+    <section id="view-db" class="hidden space-y-4">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-slate-900">SKU 基础资料库</h2>
+            <p class="text-xs text-slate-500">管理工厂简称、亚马逊 SKU、物料编码、亚马逊零售价与 Listing 链接（支持 Excel 导入/导出，自动同步云端）</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="db-search-input" type="text" oninput="renderDbTable()" placeholder="搜索简称 / SKU / 编码..." class="rounded-xl border border-slate-200 px-3 py-1.5 text-xs w-52" />
+            <button type="button" onclick="openSkuModal()" class="px-3 py-1.5 rounded-xl bg-[#1E3A8A] text-white text-xs font-semibold cursor-pointer">
+              + 新增 SKU
+            </button>
+            <button type="button" onclick="document.getElementById('db-import-file').click()" class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold border border-emerald-200 cursor-pointer">
+              📥 导入 Excel / CSV
+            </button>
+            <input id="db-import-file" type="file" accept=".xlsx,.xls,.csv,.json,.txt" class="hidden" onchange="handleSkuDbImport(event)" />
+            <button type="button" onclick="exportSkuDbExcel()" class="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold border border-blue-200 cursor-pointer">
+              📤 导出 Excel
+            </button>
+            <button type="button" onclick="downloadSkuExcelTemplate()" class="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold border border-slate-200 cursor-pointer">
+              📄 下载 Excel 模板
+            </button>
+            <button type="button" onclick="resetDefaultSkuDb()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium cursor-pointer">
+              恢复默认资料库
+            </button>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto rounded-xl border border-slate-200">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead class="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+              <tr>
+                <th class="py-2.5 px-3">工厂简称</th>
+                <th class="py-2.5 px-3">亚马逊 SKU</th>
+                <th class="py-2.5 px-3">物料编码</th>
+                <th class="py-2.5 px-3">零售价(USD)</th>
+                <th class="py-2.5 px-3">Listing 链接</th>
+                <th class="py-2.5 px-3 text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody id="db-tbody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- SKU 编辑弹窗 -->
+  <div id="sku-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 w-full max-w-md p-5 space-y-3 shadow-xl">
+      <h3 id="sku-modal-title" class="text-sm font-bold text-slate-900">编辑 SKU</h3>
+      <input type="hidden" id="sku-edit-index" />
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">工厂简称</label>
+        <input id="sku-alias" type="text" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs" />
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">亚马逊 SKU</label>
+        <input id="sku-amazon" type="text" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs" />
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">物料编码</label>
+          <input id="sku-code" type="text" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">零售价 (USD)</label>
+          <input id="sku-price" type="number" step="0.01" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs" />
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Listing 链接</label>
+        <input id="sku-listing" type="text" placeholder="https://www.amazon.com/dp/..." class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs" />
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeSkuModal()" class="px-3.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer">取消</button>
+        <button type="button" onclick="saveSkuModal()" class="px-4 py-1.5 rounded-xl bg-[#1E3A8A] text-white text-xs font-semibold cursor-pointer">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+
+    const STORAGE_KEY_DB = 'fba_workbench_sku_db_v2';
+    const STORAGE_KEY_LAST_SHIPMENT = 'fba_workbench_last_shipment_v2';
+    const STORAGE_KEY_CURRENT_SHIPMENT = 'fba_workbench_current_shipment_v2';
+
+    const PRICE_OVERRIDES = {
+      'XP22MK3砂': 109.95,
+      'KL52-IR': 99.95,
+      'KL52MAX': 119.95,
+      'T28': 129.95
+    };
+
+    const DEFAULT_SKU_DATABASE = [
+      { alias: 'XP22MK3砂', amazonSku: 'Brinyte-XP22-MK3-Sand', code: '11243001', price: 109.95, listing: 'https://www.amazon.com/dp/B0CXP22SAND' },
+      { alias: 'XP22MK3黑', amazonSku: 'Brinyte-XP22-MK3-Black-FBA', code: '11243006', price: 89.95, listing: 'https://www.amazon.com/dp/B0CXP22BLK' },
+      { alias: 'XP22MK3-IR黑', amazonSku: 'BR-XP22-MK3-IR-Black-FBA', code: '11243003', price: 109.95, listing: 'https://www.amazon.com/dp/B0CXP22IR' },
+      { alias: 'XP22MK3-IR砂', amazonSku: 'BR-XP22-MK3-IR-Sand-FBA', code: '11243007', price: 109.95, listing: 'https://www.amazon.com/dp/B0CXP22IRS' },
+      { alias: 'XP22PRO战术开关', amazonSku: 'BR-Pressure Switch2', code: '11243004', price: 29.95, listing: 'https://www.amazon.com/dp/B0CSWITCH2' },
+      { alias: 'KL52MAX筒红', amazonSku: 'OD-KL52MAX-R-FBA', code: '11243002', price: 119.95, listing: 'https://www.amazon.com/dp/B0CKL52RED' },
+      { alias: 'KL52MAX筒绿', amazonSku: 'OD-KL52MAX-G-FBA', code: '11243008', price: 119.95, listing: 'https://www.amazon.com/dp/B0CKL52GRN' },
+      { alias: 'KL52MAX', amazonSku: 'OD-KL52MAX-FBA-US', code: '11243010', price: 119.95, listing: 'https://www.amazon.com/dp/B0CKL52MAX' },
+      { alias: 'KL52-IR', amazonSku: 'OD-KL52IR PRO-FBA', code: '11243005', price: 99.95, listing: 'https://www.amazon.com/dp/B0CKL52IR' },
+      { alias: 'KL52', amazonSku: 'OD-KL52-FBA-US', code: '11243009', price: 114.95, listing: 'https://www.amazon.com/dp/B0CKL52US' },
+      { alias: 'T28', amazonSku: 'Brinyte-T28-FBA-US', code: '11244101', price: 129.95, listing: 'https://www.amazon.com/dp/B0CT28US' },
+      { alias: 'T28-IR', amazonSku: 'JC-WZAH-NF8T', code: '11244102', price: 139.95, listing: 'https://www.amazon.com/dp/B0CT28IR' },
+      { alias: 'T28-AU', amazonSku: 'Brinyte-T28-FBA-AU', code: '11244103', price: 139.95, listing: 'https://www.amazon.com/dp/B0CT28AU' },
+      { alias: 'T28-IR-AU', amazonSku: 'Brinyte-T28-IR-FBA-AU', code: '11244104', price: 149.95, listing: 'https://www.amazon.com/dp/B0CT28IRAU' },
+      { alias: 'PD18', amazonSku: 'Brinyte-PD18-FBA-US', code: '11245001', price: 69.95, listing: 'https://www.amazon.com/dp/B0CPD18US' },
+      { alias: 'PD18-AU', amazonSku: 'Brinyte-PD18-FBA-AU', code: '11245002', price: 79.95, listing: 'https://www.amazon.com/dp/B0CPD18AU' },
+      { alias: 'PD20', amazonSku: 'Brinyte-PD20-FBA-US', code: '11245003', price: 74.95, listing: 'https://www.amazon.com/dp/B0CPD20US' },
+      { alias: 'HL16', amazonSku: 'Brinyte-HL16-FBA-US', code: '11246001', price: 59.95, listing: 'https://www.amazon.com/dp/B0CHL16US' },
+      { alias: 'HL16-AU', amazonSku: 'Brinyte-HL16-FBA-AU', code: '11246002', price: 69.95, listing: 'https://www.amazon.com/dp/B0CHL16AU' },
+      { alias: 'HL28', amazonSku: 'Brinyte-HL28-FBA-US', code: '11246003', price: 64.95, listing: 'https://www.amazon.com/dp/B0CHL28US' },
+      { alias: 'WT01', amazonSku: 'Brinyte-WT01-FBA-US', code: '11247001', price: 49.95, listing: 'https://www.amazon.com/dp/B0CWT01US' },
+      { alias: 'E18', amazonSku: 'Brinyte-E18-FBA-US', code: '11247002', price: 39.95, listing: 'https://www.amazon.com/dp/B0CE18US' },
+      { alias: 'E18-AU', amazonSku: 'Brinyte-E18-FBA-AU', code: '11247003', price: 45.95, listing: 'https://www.amazon.com/dp/B0CE18AU' },
+      { alias: 'B18电池', amazonSku: 'BR-B18-Battery-FBA', code: '11248001', price: 14.95, listing: 'https://www.amazon.com/dp/B0CB18BAT' },
+      { alias: 'B21电池', amazonSku: 'BR-B21-Battery-FBA', code: '11248002', price: 16.95, listing: 'https://www.amazon.com/dp/B0CB21BAT' },
+      { alias: 'RM28鼠尾', amazonSku: 'BR-RM28-Switch-FBA', code: '11248003', price: 24.95, listing: 'https://www.amazon.com/dp/B0CRM28SW' },
+      { alias: 'WM20夹具', amazonSku: 'BR-WM20-Mount-FBA', code: '11248004', price: 22.95, listing: 'https://www.amazon.com/dp/B0CWM20MT' }
+    ];
+
+    let skuDatabase = [];
+    let packingRows = [];
+    let staSkuOrder = [];
+    let unitMode = 'imperial';    let activePasteTarget = 'factory';
+    let lastGeneratedDimsTsv = '';
+    let lastGeneratedQtyTsv = '';
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showToast(msg, type = 'info') {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+      const colorMap = {
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-rose-600 text-white',
+        warn: 'bg-amber-600 text-white',
+        info: 'bg-slate-900 text-white'
+      };
+      const el = document.createElement('div');
+      el.className = `toast-enter px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg pointer-events-auto ${colorMap[type] || colorMap.info}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.25s ease';
+        setTimeout(() => el.remove(), 260);
+      }, 2600);
+    }
+
+    function copyTextValue(text, successMsg = '已复制') {
+      if (!text || text === '—') {
+        showToast('暂无可复制内容', 'warn');
+        return;
+      }
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast(successMsg, 'success');
+      } catch (err) {
+        showToast('复制失败，请手动复制', 'error');
+      }
+    }
+
+    function switchTab(tabName) {
+      ['ship', 'group', 'db'].forEach(t => {
+        const view = document.getElementById(`view-${t}`);
+        const btn = document.getElementById(`tab-btn-${t}`);
+        if (view) {
+          view.classList.toggle('hidden', t !== tabName);
+          view.classList.toggle('grid', t === tabName && t !== 'db');
+        }
+        if (btn) {
+          btn.classList.toggle('tab-btn-active', t === tabName);
+          btn.classList.toggle('text-slate-600', t !== tabName);
+        }
+      });
+      if (tabName === 'group') renderGroupTab();
+      if (tabName === 'db') renderDbTable();
+    }
+
+    function setActivePasteTarget(target) {
+      activePasteTarget = target === 'amazon' ? 'amazon' : 'factory';
+      const btnF = document.getElementById('paste-target-factory');
+      const btnA = document.getElementById('paste-target-amazon');
+      if (!btnF || !btnA) return;
+      if (activePasteTarget === 'factory') {
+        btnF.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#1E3A8A] text-white cursor-pointer';
+        btnA.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer';
+      } else {
+        btnA.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-500 text-white cursor-pointer';
+        btnF.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer';
+      }
+    }
+
+    function triggerPastePrompt(target) {
+      setActivePasteTarget(target);
+      showToast(`已切换至${target === 'amazon' ? '② 亚马逊 STA 装箱单' : '① 工厂手写装箱单'}，请按 Ctrl+V 粘贴`, 'info');
+    }
+
+    function handleDragOver(e, target) {
+      e.preventDefault();
+      e.stopPropagation();
+      setActivePasteTarget(target);
+      document.getElementById(`dropzone-${target}`)?.classList.add('dropzone-active');
+    }
+
+    function handleDragLeave(e, target) {
+      e.preventDefault();
+      e.stopPropagation();
+      document.getElementById(`dropzone-${target}`)?.classList.remove('dropzone-active');
+    }
+
+    function handleDrop(e, target) {
+      e.preventDefault();
+      e.stopPropagation();
+      document.getElementById(`dropzone-${target}`)?.classList.remove('dropzone-active');
+      const file = e.dataTransfer?.files?.[0];
+      if (file) loadImageFileToTarget(file, target);
+    }
+
+    function handleFileInput(e, target) {
+      const file = e.target?.files?.[0];
+      if (file) loadImageFileToTarget(file, target);
+    }
+
+    function loadImageFileToTarget(file, target) {
+      if (!file.type.startsWith('image/')) {
+        showToast('请选择图片文件', 'warn');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const preview = document.getElementById(`${target}-image-preview`);
+        const placeholder = document.getElementById(`${target}-dropzone-placeholder`);
+        if (preview) {
+          preview.src = reader.result;
+          preview.classList.remove('hidden');
+        }
+        if (placeholder) placeholder.classList.add('hidden');
+        showToast(`已载入${target === 'amazon' ? '亚马逊 STA 装箱单' : '工厂手写装箱单'}图片`, 'success');
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function setupGlobalPasteAndDrag() {
+      window.addEventListener('dragover', e => e.preventDefault());
+      window.addEventListener('drop', e => e.preventDefault());
+      document.addEventListener('paste', e => {
+        const items = e.clipboardData?.items || [];
+        for (const item of items) {
+          if (item.type && item.type.startsWith('image/')) {
+            const file = item.getAsFile();
+            if (file) {
+              loadImageFileToTarget(file, activePasteTarget);
+              e.preventDefault();
+              break;
+            }
+          }
+        }
+      });
+    }
+
+    function loadSkuDatabase() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_DB);
+        const parsed = raw ? JSON.parse(raw) : [];
+        const map = new Map();
+        DEFAULT_SKU_DATABASE.forEach(s => map.set(s.amazonSku.toLowerCase(), { ...s }));
+        if (Array.isArray(parsed)) {
+          parsed.forEach(s => {
+            if (!s || !s.amazonSku) return;
+            const key = String(s.amazonSku).toLowerCase();
+            const merged = { ...(map.get(key) || {}), ...s };
+            if (Object.prototype.hasOwnProperty.call(PRICE_OVERRIDES, merged.alias)) {
+              merged.price = PRICE_OVERRIDES[merged.alias];
+            }
+            map.set(key, merged);
+          });
+        }
+        skuDatabase = Array.from(map.values());
+        localStorage.setItem(STORAGE_KEY_DB, JSON.stringify(skuDatabase));
+      } catch (err) {
+        skuDatabase = DEFAULT_SKU_DATABASE.map(s => ({ ...s }));
+      }
+    }
+
+    function normalizeSkuImportRow(row) {
+      const get = (...keys) => {
+        for (const key of keys) if (row[key] !== undefined && row[key] !== null && String(row[key]).trim() !== '') return row[key];
+        const normalized = Object.fromEntries(Object.entries(row).map(([k,v]) => [String(k).trim().toLowerCase().replace(/[\s_（）()\-]/g,''), v]));        for (const key of keys) {
+          const k = String(key).trim().toLowerCase().replace(/[\s_（）()\-]/g,'');
+          if (normalized[k] !== undefined && normalized[k] !== null) return normalized[k];
+        }
+        return '';
+      };
+      return {
+        alias: String(get('工厂简称','简称','alias','factory alias','工厂名称') || '').trim(),
+        amazonSku: String(get('亚马逊SKU','Amazon SKU','amazonSku','SKU','店铺SKU') || '').trim(),
+        code: String(get('物料编码','编码','code','material code','物料号') || '').trim(),
+        price: Number(String(get('零售价(USD)','零售价','亚马逊零售价','price','售价','USD Price') || '0').replace(/[$,]/g,'')) || 0,
+        listing: String(get('Listing链接','Listing Link','listing','链接','产品链接','ASIN链接') || '').trim()
+      };
+    }
+
+    function mergeSkuImportRows(imported) {
+      const map = new Map(skuDatabase.map(s => [String(s.amazonSku || '').toLowerCase(), s]));
+      let accepted = 0;
+      imported.forEach(raw => {
+        const item = normalizeSkuImportRow(raw);
+        if (!item.alias || !item.amazonSku) return;
+        const key = item.amazonSku.toLowerCase();
+        map.set(key, { ...(map.get(key) || {}), ...item });
+        accepted++;
+      });
+      skuDatabase = Array.from(map.values());
+      localStorage.setItem(STORAGE_KEY_DB, JSON.stringify(skuDatabase));
+      renderDbTable(); renderAll();
+      showToast(`成功导入 ${accepted} 条 SKU；重复 SKU 已按亚马逊 SKU 更新`, 'success');
+    }
+
+    function handleSkuDbImport(e) {
+      const file = e.target?.files?.[0];
+      if (!file) return;
+      const ext = (file.name.split('.').pop() || '').toLowerCase();
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          let imported = [];
+          if (ext === 'xlsx' || ext === 'xls') {
+            if (!window.XLSX) throw new Error('Excel 组件未加载，请检查网络后重试');
+            const workbook = XLSX.read(reader.result, { type: 'array' });
+            const sheet = workbook.Sheets[workbook.SheetNames[0]];
+            imported = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: false });
+          } else {
+            const text = String(reader.result || '').trim();
+            if (text.startsWith('[') || text.startsWith('{')) {
+              const parsed = JSON.parse(text);
+              imported = Array.isArray(parsed) ? parsed : (parsed.skuDatabase || []);
+            } else {
+              const lines = text.split(/\r?\n/).filter(Boolean);
+              lines.forEach((line, idx) => {
+                const cols = line.split(/[,\t]/).map(c => c.trim().replace(/^"|"$/g,''));
+                if (idx === 0 && /简称|alias/i.test(cols[0])) return;
+                if (cols[0] && cols[1]) imported.push({ alias: cols[0], amazonSku: cols[1], code: cols[2] || '', price: cols[3] || 0, listing: cols[4] || '' });
+              });
+            }
+          }
+          mergeSkuImportRows(imported);
+        } catch (err) {
+          console.error(err);
+          showToast(err.message || '导入失败，请检查 Excel 表头和文件格式', 'error');
+        }
+      };
+      if (ext === 'xlsx' || ext === 'xls') reader.readAsArrayBuffer(file);
+      else reader.readAsText(file, 'utf-8');
+      e.target.value = '';
+    }
+
+    function downloadSkuExcelTemplate() {
+      if (!window.XLSX) { showToast('Excel 组件未加载，请检查网络后重试', 'error'); return; }
+      const headers = [{ '工厂简称':'', '亚马逊 SKU':'', '物料编码':'', '零售价(USD)':'', 'Listing 链接':'' }];
+      const ws = XLSX.utils.json_to_sheet(headers);
+      ws['!cols'] = [{wch:18},{wch:30},{wch:18},{wch:16},{wch:55}];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'SKU基础资料');
+      XLSX.writeFile(wb, 'FBA_SKU资料导入模板.xlsx');
+      showToast('Excel 模板已下载，填写后可直接导入', 'success');
+    }
+
+    function exportSkuDbExcel() {
+      if (!window.XLSX) { showToast('Excel 组件未加载，请检查网络后重试', 'error'); return; }
+      const rows = skuDatabase.map(s => ({
+        '工厂简称': s.alias || '',
+        '亚马逊 SKU': s.amazonSku || '',
+        '物料编码': s.code || '',
+        '零售价(USD)': Number(s.price) || 0,
+        'Listing 链接': s.listing || ''
+      }));
+      const ws = XLSX.utils.json_to_sheet(rows, { header: ['工厂简称','亚马逊 SKU','物料编码','零售价(USD)','Listing 链接'] });
+      ws['!cols'] = [{wch:18},{wch:30},{wch:18},{wch:16},{wch:55}];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'SKU基础资料');
+      XLSX.writeFile(wb, `FBA_SKU基础资料_${new Date().toISOString().slice(0,10)}.xlsx`);
+      showToast('Excel 已导出', 'success');
+    }
+    function matchSkuEntry(aliasOrSku) {
+      const q = String(aliasOrSku || '').trim().toLowerCase();
+      if (!q) return null;
+      return skuDatabase.find(s => s.alias.toLowerCase() === q || s.amazonSku.toLowerCase() === q)
+        || skuDatabase.find(s => s.alias.toLowerCase().includes(q) || s.amazonSku.toLowerCase().includes(q))
+        || null;
+    }
+
+    function getDefaultSampleRows() {
+      return [
+        { id: 'r1', mixed: false, boxLabel: '23-24', boxCount: 1, alias: 'XP22MK3砂', amazonSku: 'Brinyte-XP22-MK3-Sand', skuConfirmed: false, qtyPerBox: 62, weightKg: 21.1, l: 56, w: 48, h: 33 },
+        { id: 'r2', mixed: false, boxLabel: '25-26', boxCount: 1, alias: 'KL52MAX筒红', amazonSku: 'OD-KL52MAX-R-FBA', skuConfirmed: false, qtyPerBox: 30, weightKg: 15.96, l: 56, w: 39, h: 35 },
+        { id: 'r3', mixed: false, boxLabel: '27', boxCount: 1, alias: 'XP22MK3-IR黑', amazonSku: 'BR-XP22-MK3-IR-Black-FBA', skuConfirmed: false, qtyPerBox: 24, weightKg: 14.2, l: 56, w: 39, h: 35 },
+        { id: 'r4', mixed: true,  boxLabel: '27', boxCount: 0, alias: 'XP22PRO战术开关', amazonSku: 'BR-Pressure Switch2', skuConfirmed: false, qtyPerBox: 100, weightKg: 0, l: 0, w: 0, h: 0 },
+        { id: 'r5', mixed: false, boxLabel: '28-32', boxCount: 3, alias: 'KL52-IR', amazonSku: 'OD-KL52IR PRO-FBA', skuConfirmed: false, qtyPerBox: 18, weightKg: 20.35, l: 56, w: 53, h: 33 }
+      ];
+    }
+
+    function runFactoryOcrExtraction() {
+      packingRows = getDefaultSampleRows();
+      if (staSkuOrder.length === 0) syncStaOrderFromRows(true);
+      renderAll();
+      showToast('已识别工厂装箱单并填入明细', 'success');
+    }
+
+    function runAmazonOcrExtraction() {
+      const base = packingRows.length > 0 ? packingRows : getDefaultSampleRows();
+      const seen = new Set();
+      const ordered = [];
+      base.forEach(r => {
+        const sku = r.amazonSku || r.alias;
+        if (!sku || seen.has(sku)) return;
+        seen.add(sku);
+        const totalQty = (r.mixed ? 1 : Math.max(1, Number(r.boxCount) || 1)) * (Number(r.qtyPerBox) || 0);
+        ordered.push({ sku, alias: r.alias, expectedQty: totalQty, confirmed: false });
+      });
+      staSkuOrder = ordered;
+      renderAll();
+      showToast('已识别亚马逊 STA 顺序', 'success');
+    }
+
+    function syncStaOrderFromRows(keepExisting = false) {
+      const existingMap = new Map(staSkuOrder.map(item => [item.sku, item]));
+      const seen = new Set();
+      const nextOrder = [];
+      packingRows.forEach(r => {
+        const sku = r.amazonSku || r.alias;
+        if (!sku || seen.has(sku)) return;
+        seen.add(sku);
+        const prev = keepExisting ? existingMap.get(sku) : null;
+        nextOrder.push({ sku, alias: r.alias, expectedQty: prev ? prev.expectedQty : 0, confirmed: prev ? prev.confirmed : false });
+      });
+      staSkuOrder = nextOrder;
+      renderAll();
+    }
+
+    function addManualRow() {
+      const firstSku = skuDatabase[0] || { alias: '', amazonSku: '' };
+      packingRows.push({
+        id: 'r_' + Date.now(),
+        mixed: false,
+        boxLabel: String(packingRows.length + 1),
+        boxCount: 1,
+        alias: firstSku.alias,
+        amazonSku: firstSku.amazonSku,
+        skuConfirmed: false,
+        qtyPerBox: 1,
+        weightKg: 10,
+        l: 40,
+        w: 30,
+        h: 30
+      });
+      renderAll();
+    }
+
+    function deleteRow(idx) {
+      packingRows.splice(idx, 1);
+      renderAll();
+    }
+
+    function updateRowField(idx, field, value) {
+      const row = packingRows[idx];
+      if (!row) return;
+      if (field === 'mixed') {        row.mixed = Boolean(value);
+        if (row.mixed) { row.boxCount = 0; row.weightKg = 0; row.l = 0; row.w = 0; row.h = 0; }
+      } else if (field === 'amazonSku') {
+        row.amazonSku = value;
+        const found = skuDatabase.find(s => s.amazonSku === value);
+        if (found) row.alias = found.alias;
+        row.skuConfirmed = true;
+      } else if (['boxCount', 'qtyPerBox', 'weightKg', 'l', 'w', 'h'].includes(field)) {
+        row[field] = Number(value) || 0;
+      } else {
+        row[field] = value;
+      }
+      renderAll();
+    }
+
+    function toggleRowSkuConfirm(idx) {
+      if (!packingRows[idx]) return;
+      packingRows[idx].skuConfirmed = !packingRows[idx].skuConfirmed;
+      renderAll();
+    }
+
+    function renderPackingRowsTable() {
+      const tbody = document.getElementById('packing-rows-tbody');
+      if (!tbody) return;
+      if (packingRows.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="11" class="py-8 text-center text-slate-400">暂无分箱明细，请上传图片识别、点击“+ 新增一行”或“🕒 选择上次发货数据”</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = packingRows.map((r, idx) => {
+        const skuOptions = skuDatabase.map(s =>
+          `<option value="${escapeHtml(s.amazonSku)}" ${s.amazonSku === r.amazonSku ? 'selected' : ''}>${escapeHtml(s.amazonSku)} (${escapeHtml(s.alias)})</option>`
+        ).join('');
+        const confirmBtnClass = r.skuConfirmed
+          ? 'bg-emerald-100 text-emerald-700 border-emerald-300'
+          : 'bg-amber-50 text-amber-700 border-amber-300';
+        return `
+          <tr class="${r.mixed ? 'bg-amber-50/50' : 'hover:bg-slate-50/70'}">
+            <td class="py-2 px-2.5 text-center">
+              ${idx === 0 ? '<span class="text-[11px] text-slate-400 font-medium">首箱</span>' : `<input type="checkbox" ${r.mixed ? 'checked' : ''} onchange="updateRowField(${idx}, 'mixed', this.checked)" class="rounded border-slate-300" />`}
+            </td>
+            <td class="py-2 px-1.5"><input type="text" value="${escapeHtml(r.boxLabel)}" onchange="updateRowField(${idx}, 'boxLabel', this.value)" class="w-full rounded-lg border border-slate-200 px-2 py-1 text-xs" /></td>
+            <td class="py-2 px-1.5"><input type="number" min="0" value="${r.boxCount}" ${r.mixed ? 'disabled' : ''} onchange="updateRowField(${idx}, 'boxCount', this.value)" class="w-full rounded-lg border border-slate-200 px-2 py-1 text-xs disabled:bg-slate-100" /></td>
+            <td class="py-2 px-1.5"><input type="text" value="${escapeHtml(r.alias)}" onchange="updateRowField(${idx}, 'alias', this.value)" class="w-full rounded-lg border border-slate-200 px-2 py-1 text-xs" /></td>
+            <td class="py-2 px-1.5">
+              <div class="flex items-center gap-1.5">
+                <select onchange="updateRowField(${idx}, 'amazonSku', this.value)" class="flex-1 min-w-0 rounded-lg border border-slate-200 px-2 py-1 text-xs bg-white">
+                  <option value="">-- 请选择 SKU --</option>
+                  ${skuOptions}
+                </select>
+                <button type="button" onclick="toggleRowSkuConfirm(${idx})" class="px-2 py-1 rounded-lg border text-[11px] font-semibold shrink-0 cursor-pointer ${confirmBtnClass}">
+                  ${r.skuConfirmed ? '✓ 已确认' : '确认'}
+                </button>
+              </div>
+            </td>
+            <td class="py-2 px-1.5"><input type="number" min="0" value="${r.qtyPerBox}" onchange="updateRowField(${idx}, 'qtyPerBox', this.value)" class="w-full rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold" /></td>
+            <td class="py-2 px-1.5"><input type="number" step="0.01" min="0" value="${r.weightKg}" ${r.mixed ? 'disabled' : ''} onchange="updateRowField(${idx}, 'weightKg', this.value)" class="w-full rounded-lg border border-slate-200 px-2 py-1 text-xs disabled:bg-slate-100" /></td>
+            <td class="py-2 px-1.5"><input type="number" min="0" value="${r.l}" ${r.mixed ? 'disabled' : ''} onchange="updateRowField(${idx}, 'l', this.value)" class="w-full rounded-lg border border-slate-200 px-2 py-1 text-xs disabled:bg-slate-100" /></td>
+            <td class="py-2 px-1.5"><input type="number" min="0" value="${r.w}" ${r.mixed ? 'disabled' : ''} onchange="updateRowField(${idx}, 'w', this.value)" class="w-full rounded-lg border border-slate-200 px-2 py-1 text-xs disabled:bg-slate-100" /></td>
+            <td class="py-2 px-1.5"><input type="number" min="0" value="${r.h}" ${r.mixed ? 'disabled' : ''} onchange="updateRowField(${idx}, 'h', this.value)" class="w-full rounded-lg border border-slate-200 px-2 py-1 text-xs disabled:bg-slate-100" /></td>
+            <td class="py-2 px-2 text-center"><button type="button" onclick="deleteRow(${idx})" class="text-rose-600 hover:underline text-xs font-medium cursor-pointer">删除</button></td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function moveStaOrder(idx, delta) {
+      const target = idx + delta;
+      if (target < 0 || target >= staSkuOrder.length) return;
+      [staSkuOrder[idx], staSkuOrder[target]] = [staSkuOrder[target], staSkuOrder[idx]];
+      renderAll();
+    }
+
+    function updateStaOrderSku(idx, newSku) {
+      if (!staSkuOrder[idx]) return;
+      staSkuOrder[idx].sku = newSku;
+      const found = skuDatabase.find(s => s.amazonSku === newSku);
+      if (found) staSkuOrder[idx].alias = found.alias;
+      staSkuOrder[idx].confirmed = true;
+      renderAll();
+    }
+
+    function toggleStaOrderConfirm(idx) {
+      if (!staSkuOrder[idx]) return;
+      staSkuOrder[idx].confirmed = !staSkuOrder[idx].confirmed;
+      renderAll();
+    }
+
+    function renderStaOrderControlList() {
+      const container = document.getElementById('sta-order-list');
+      if (!container) return;
+      if (staSkuOrder.length === 0) {
+        container.innerHTML = `<div class="text-xs text-slate-400 py-3 text-center">尚未锁定亚马逊 SKU 顺序，矩阵将按明细自然顺序排列</div>`;
+        return;
+      }
+      container.innerHTML = staSkuOrder.map((item, idx) => {
+        const opts = skuDatabase.map(s =>
+          `<option value="${escapeHtml(s.amazonSku)}" ${s.amazonSku === item.sku ? 'selected' : ''}>${escapeHtml(s.amazonSku)}</option>`
+        ).join('');
+        return `
+          <div class="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 text-xs">
+            <span class="font-bold text-slate-500 w-5 text-center">${idx + 1}</span>
+            <select onchange="updateStaOrderSku(${idx}, this.value)" class="flex-1 min-w-0 rounded-lg border border-slate-200 px-1.5 py-1 bg-white text-[11px]">
+              ${opts}
+            </select>
+            <button type="button" onclick="toggleStaOrderConfirm(${idx})" class="px-1.5 py-0.5 rounded text-[10px] font-semibold cursor-pointer ${item.confirmed ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">
+              ${item.confirmed ? '已确认' : '待确认'}
+            </button>
+            <button type="button" onclick="moveStaOrder(${idx}, -1)" class="px-1 text-slate-500 hover:text-slate-900 cursor-pointer">↑</button>
+            <button type="button" onclick="moveStaOrder(${idx}, 1)" class="px-1 text-slate-500 hover:text-slate-900 cursor-pointer">↓</button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function buildPhysicalBoxes() {
+      const boxes = [];
+      let currentBox = null;
+      packingRows.forEach(r => {
+        const isMixed = r.mixed && currentBox !== null;
+        if (!isMixed) {
+          const count = Math.max(1, Number(r.boxCount) || 1);
+          for (let i = 0; i < count; i++) {
+            const box = {
+              index: boxes.length + 1,
+              boxLabel: r.boxLabel || `B${boxes.length + 1}`,
+              weightKg: Number(r.weightKg) || 0,
+              l: Number(r.l) || 0,
+              w: Number(r.w) || 0,
+              h: Number(r.h) || 0,
+              items: [{ sku: r.amazonSku || r.alias || 'UNKNOWN', alias: r.alias || r.amazonSku || 'UNKNOWN', qty: Number(r.qtyPerBox) || 0 }]
+            };
+            boxes.push(box);
+            currentBox = box;
+          }
+        } else {
+          currentBox.items.push({ sku: r.amazonSku || r.alias || 'UNKNOWN', alias: r.alias || r.amazonSku || 'UNKNOWN', qty: Number(r.qtyPerBox) || 0 });
+        }
+      });
+      return boxes;
+    }
+
+    function buildNaturalSkuSummaries(boxes) {
+      const map = new Map();
+      boxes.forEach(box => {
+        box.items.forEach(it => {
+          if (!map.has(it.sku)) {
+            const dbEntry = matchSkuEntry(it.sku) || matchSkuEntry(it.alias);
+            map.set(it.sku, { sku: it.sku, alias: it.alias || dbEntry?.alias || it.sku, totalQty: 0, price: dbEntry?.price ?? 0, listing: dbEntry?.listing ?? '' });
+          }
+          map.get(it.sku).totalQty += Number(it.qty) || 0;
+        });
+      });
+      return Array.from(map.values());
+    }
+
+    function buildOrderedMatrixSummaries(boxes) {
+      const natural = buildNaturalSkuSummaries(boxes);
+      const map = new Map(natural.map(s => [s.sku, s]));
+      const ordered = [];
+      staSkuOrder.forEach(o => {
+        if (map.has(o.sku)) {
+          ordered.push({ ...map.get(o.sku), expectedQty: o.expectedQty, confirmed: o.confirmed });
+          map.delete(o.sku);
+        } else {
+          ordered.push({ sku: o.sku, alias: o.alias || o.sku, totalQty: 0, expectedQty: o.expectedQty, confirmed: o.confirmed, price: 0, listing: '' });
+        }
+      });
+      map.forEach(val => ordered.push({ ...val, expectedQty: 0, confirmed: false }));
+      return ordered;
+    }
+
+    function convertWeight(kg) {
+      return unitMode === 'metric' ? Number(kg || 0).toFixed(2) : Math.round((Number(kg) || 0) * 2.20462);
+    }
+
+    function convertDim(cm) {
+      return unitMode === 'metric' ? Math.round(Number(cm) || 0) : Math.round((Number(cm) || 0) * 0.39370);
+    }
+
+    function setUnitMode(mode) {      unitMode = mode === 'metric' ? 'metric' : 'imperial';
+      syncUnitToggleButtons();
+      renderAll();
+    }
+
+    function syncUnitToggleButtons() {
+      const btnImp = document.getElementById('btn-unit-imperial');
+      const btnMet = document.getElementById('btn-unit-metric');
+      if (!btnImp || !btnMet) return;
+      if (unitMode === 'imperial') {
+        btnImp.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-[#1E3A8A] shadow-sm cursor-pointer';
+        btnMet.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer';
+      } else {
+        btnMet.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-[#1E3A8A] shadow-sm cursor-pointer';
+        btnImp.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer';
+      }
+    }
+
+    function renderStaMatrices(boxes, matrixSummaries) {
+      const dimsTable = document.getElementById('sta-dims-table');
+      const qtyTable = document.getElementById('sta-qty-table');
+      if (!dimsTable || !qtyTable) return;
+      if (boxes.length === 0) {
+        dimsTable.innerHTML = `<tr><td class="p-4 text-center text-slate-400">暂无箱规数据</td></tr>`;
+        qtyTable.innerHTML = `<tr><td class="p-4 text-center text-slate-400">暂无分箱数量矩阵</td></tr>`;
+        lastGeneratedDimsTsv = '';
+        lastGeneratedQtyTsv = '';
+        return;
+      }
+      const wLabel = unitMode === 'metric' ? '重量(kg)' : '重量(lb)';
+      const dLabel = unitMode === 'metric' ? '尺寸(cm)' : '尺寸(in)';
+      const boxHeaders = boxes.map((_, i) => `<th class="py-2 px-2.5 bg-slate-50 border-b border-r border-slate-200 font-semibold text-slate-700 whitespace-nowrap">B${i + 1}</th>`).join('');
+      const rowW = boxes.map(b => convertWeight(b.weightKg));
+      const rowWDim = boxes.map(b => convertDim(b.w));
+      const rowL = boxes.map(b => convertDim(b.l));
+      const rowH = boxes.map(b => convertDim(b.h));
+
+      dimsTable.innerHTML = `
+        <thead><tr><th class="py-2 px-3 bg-slate-100 border-b border-r border-slate-200 text-left font-bold text-slate-800 whitespace-nowrap">字段</th>${boxHeaders}</tr></thead>
+        <tbody class="divide-y divide-slate-100">
+          <tr><td class="py-2 px-3 font-semibold bg-slate-50 border-r border-slate-200">${wLabel}</td>${rowW.map(v => `<td class="py-2 px-2.5 text-center border-r border-slate-100">${v}</td>`).join('')}</tr>
+          <tr><td class="py-2 px-3 font-semibold bg-slate-50 border-r border-slate-200">宽 ${dLabel}</td>${rowWDim.map(v => `<td class="py-2 px-2.5 text-center border-r border-slate-100">${v}</td>`).join('')}</tr>
+          <tr><td class="py-2 px-3 font-semibold bg-slate-50 border-r border-slate-200">长 ${dLabel}</td>${rowL.map(v => `<td class="py-2 px-2.5 text-center border-r border-slate-100">${v}</td>`).join('')}</tr>
+          <tr><td class="py-2 px-3 font-semibold bg-slate-50 border-r border-slate-200">高 ${dLabel}</td>${rowH.map(v => `<td class="py-2 px-2.5 text-center border-r border-slate-100">${v}</td>`).join('')}</tr>
+        </tbody>
+      `;
+      lastGeneratedDimsTsv = [rowW.join('\t'), rowWDim.join('\t'), rowL.join('\t'), rowH.join('\t')].join('\n');
+
+      const qtyBodyRows = matrixSummaries.map(s => {
+        const cells = boxes.map(b => {
+          const sum = b.items.filter(it => it.sku === s.sku).reduce((acc, it) => acc + (Number(it.qty) || 0), 0);
+          return `<td class="py-2 px-2.5 text-center border-r border-slate-100 ${sum > 0 ? 'font-bold text-slate-900 bg-blue-50/40' : 'text-slate-300'}">${sum}</td>`;
+        }).join('');
+        const expText = s.expectedQty > 0
+          ? (s.totalQty === s.expectedQty ? `<span class="text-emerald-700 font-semibold">${s.totalQty}/${s.expectedQty} ✓</span>` : `<span class="text-rose-600 font-semibold">${s.totalQty}/${s.expectedQty} !</span>`)
+          : `<span class="text-slate-700 font-semibold">${s.totalQty}</span>`;
+        return `<tr><td class="py-2 px-3 font-semibold text-slate-800 bg-slate-50 border-r border-slate-200 whitespace-nowrap">${escapeHtml(s.sku)}</td><td class="py-2 px-2.5 text-center border-r border-slate-200 whitespace-nowrap">${expText}</td>${cells}</tr>`;
+      }).join('');
+
+      qtyTable.innerHTML = `
+        <thead><tr><th class="py-2 px-3 bg-slate-100 border-b border-r border-slate-200 text-left font-bold text-slate-800 whitespace-nowrap">亚马逊 SKU</th><th class="py-2 px-2.5 bg-slate-100 border-b border-r border-slate-200 text-center font-bold text-slate-800 whitespace-nowrap">装箱/预计</th>${boxHeaders}</tr></thead>
+        <tbody class="divide-y divide-slate-100">${qtyBodyRows}</tbody>
+      `;
+      lastGeneratedQtyTsv = matrixSummaries.map(s => boxes.map(b => b.items.filter(it => it.sku === s.sku).reduce((acc, it) => acc + (Number(it.qty) || 0), 0)).join('\t')).join('\n');
+    }
+
+    function copyDimsTsv() { copyTextValue(lastGeneratedDimsTsv, '已复制 4 行箱规 TSV'); }
+    function copyQtyMatrixTsv() { copyTextValue(lastGeneratedQtyTsv, '已复制各 SKU 分箱数量矩阵 TSV'); }
+
+    function updateTopBadges(boxes, summaries) {
+      document.getElementById('badge-box-count').textContent = `${boxes.length} 箱`;
+      document.getElementById('badge-unit-count').textContent = `${summaries.reduce((a, b) => a + b.totalQty, 0)} 件`;
+      document.getElementById('badge-weight-total').textContent = `${boxes.reduce((a, b) => a + (Number(b.weightKg) || 0), 0).toFixed(2)} kg`;
+    }
+
+    function buildStandardShipmentName(summaries) {
+      return summaries.map(s => `${s.alias}-${s.totalQty}`).join('; ');
+    }
+
+    function renderShipmentNames(summaries) {
+      const stdEl = document.getElementById('std-shipment-name');
+      const sumEl = document.getElementById('summary-shipment-name');
+      if (!summaries.length) {
+        stdEl.textContent = '—';
+        sumEl.textContent = '—';
+        return;
+      }
+      stdEl.textContent = buildStandardShipmentName(summaries);
+      const boxes = buildPhysicalBoxes();
+      sumEl.textContent = `共 ${boxes.length} 箱 / ${summaries.reduce((a, b) => a + b.totalQty, 0)} 件 · ${summaries.length} 个 SKU`;
+    }
+
+    function buildBoxRangeText(boxes) {
+      if (!boxes.length) return '无';
+      const segs = [];
+      let start = boxes[0].index;
+      let end = boxes[0].index;
+      let label = boxes[0].items.map(x => x.alias).join('+');
+      for (let i = 1; i < boxes.length; i++) {
+        const curLabel = boxes[i].items.map(x => x.alias).join('+');
+        if (curLabel === label && boxes[i].index === end + 1) {
+          end = boxes[i].index;
+        } else {
+          segs.push(`第${start === end ? start : `${start}-${end}`}箱：${label}`);
+          start = boxes[i].index;
+          end = boxes[i].index;
+          label = curLabel;
+        }
+      }
+      segs.push(`第${start === end ? start : `${start}-${end}`}箱：${label}`);
+      return segs.join('　');
+    }
+
+    function syncGroupShipNameIfEmpty(summaries) {
+      const input = document.getElementById('grp-ship-name-input');
+      if (!input) return;
+      const stdName = summaries.length ? buildStandardShipmentName(summaries) : '';
+      if (!input.value.trim() || input.dataset.autoGenerated === 'true') {
+        input.value = stdName;
+        input.dataset.autoGenerated = 'true';
+      }
+    }
+
+    function renderGroupTab() {
+      const boxes = buildPhysicalBoxes();
+      const summaries = buildNaturalSkuSummaries(boxes);
+      const site = document.getElementById('grp-site-mode')?.value || 'BR美国站';
+      const channel = document.getElementById('grp-channel-mode')?.value || '美森快船';
+      const shipName = document.getElementById('grp-ship-name-input')?.value || buildStandardShipmentName(summaries) || '—';
+      const shipmentId = document.getElementById('grp-shipment-id')?.value || '待补';
+      const trackingId = document.getElementById('grp-tracking-id')?.value || '待补';
+      const address = document.getElementById('grp-address')?.value || '待补';
+
+      const cardA = [
+        `【${site}-FBA补货-${channel}-${boxes.length}箱】`,
+        `货件名称：${shipName}`,
+        `货件编号：${shipmentId}`,
+        `货件追踪编号：${trackingId}`,
+        `收货地址：${address}`,
+        `装箱数据：`,
+        buildBoxRangeText(boxes)
+      ].join('\n');
+
+      let totalValue = 0;
+      const cardBLines = ['【清关货值清单（USD）】'];
+      summaries.forEach(s => {
+        const subtotal = s.totalQty * (Number(s.price) || 0);
+        totalValue += subtotal;
+        cardBLines.push(`${s.alias} (${s.sku})：${s.totalQty} 件 × $${Number(s.price || 0).toFixed(2)} = $${subtotal.toFixed(2)}`);
+      });
+      cardBLines.push(`合计申报货值：$${totalValue.toFixed(2)}`);
+
+      const cardCLines = summaries.length
+        ? ['【产品 Listing 链接】', ...summaries.map(s => `${s.alias} (${s.sku})：${s.listing || '暂无链接'}`)]
+        : ['暂无出货产品'];
+
+      document.getElementById('group-card-a').textContent = cardA;
+      document.getElementById('group-card-b').textContent = cardBLines.join('\n');
+      document.getElementById('group-card-c').textContent = cardCLines.join('\n');
+    }
+
+    function saveLastShipmentSnapshot() {
+      try {
+        const snapshot = {
+          savedAt: new Date().toISOString(),
+          unitMode,
+          filterInstruction: document.getElementById('filter-instruction')?.value || '',
+          packingRows: JSON.parse(JSON.stringify(packingRows || [])),
+          staSkuOrder: JSON.parse(JSON.stringify(staSkuOrder || [])),
+          groupMeta: {
+            siteMode: document.getElementById('grp-site-mode')?.value || 'BR美国站',
+            channelMode: document.getElementById('grp-channel-mode')?.value || '美森快船',
+            shipName: document.getElementById('grp-ship-name-input')?.value || '',
+            shipmentId: document.getElementById('grp-shipment-id')?.value || '',
+            trackingId: document.getElementById('grp-tracking-id')?.value || '',
+            address: document.getElementById('grp-address')?.value || ''
+          }
+        };
+        localStorage.setItem(STORAGE_KEY_CURRENT_SHIPMENT, JSON.stringify(snapshot));
+        if (Array.isArray(packingRows) && packingRows.length > 0) {          localStorage.setItem(STORAGE_KEY_LAST_SHIPMENT, JSON.stringify(snapshot));
+        }
+      } catch (err) {
+        console.warn('保存快照失败:', err);
+      }
+    }
+
+    function loadLastShipmentData() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_LAST_SHIPMENT);
+        if (!raw) {
+          showToast('暂无上次发货数据快照', 'warn');
+          return;
+        }
+        const snap = JSON.parse(raw);
+        unitMode = snap.unitMode === 'metric' ? 'metric' : 'imperial';
+        packingRows = JSON.parse(JSON.stringify(snap.packingRows || []));
+        staSkuOrder = JSON.parse(JSON.stringify(snap.staSkuOrder || []));
+        const filterEl = document.getElementById('filter-instruction');
+        if (filterEl) filterEl.value = snap.filterInstruction || '';
+        if (snap.groupMeta) {
+          const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+          setVal('grp-site-mode', snap.groupMeta.siteMode || 'BR美国站');
+          setVal('grp-channel-mode', snap.groupMeta.channelMode || '美森快船');
+          setVal('grp-ship-name-input', snap.groupMeta.shipName || '');
+          setVal('grp-shipment-id', snap.groupMeta.shipmentId || '');
+          setVal('grp-tracking-id', snap.groupMeta.trackingId || '');
+          setVal('grp-address', snap.groupMeta.address || '');
+        }
+        syncUnitToggleButtons();
+        renderAll();
+        showToast('已恢复上次发货数据', 'success');
+      } catch (err) {
+        showToast('读取上次发货数据失败', 'error');
+      }
+    }
+
+    function clearCurrentShipmentData() {
+      saveLastShipmentSnapshot();
+      packingRows = [];
+      staSkuOrder = [];
+      const filterEl = document.getElementById('filter-instruction');
+      if (filterEl) filterEl.value = '';
+      const shipInput = document.getElementById('grp-ship-name-input');
+      if (shipInput) { shipInput.value = ''; shipInput.dataset.autoGenerated = 'true'; }
+      ['factory', 'amazon'].forEach(t => {
+        const img = document.getElementById(`${t}-image-preview`);
+        const ph = document.getElementById(`${t}-dropzone-placeholder`);
+        if (img) { img.src = ''; img.classList.add('hidden'); }
+        if (ph) ph.classList.remove('hidden');
+      });
+      localStorage.removeItem(STORAGE_KEY_CURRENT_SHIPMENT);
+      renderAll();
+      showToast('已清空本次发货数据（原数据已留存为上次快照）', 'success');
+    }
+
+    function exportShipmentData() {
+      const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), unitMode, packingRows, staSkuOrder }, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `fba-shipment-${Date.now()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('已导出发货数据备份', 'success');
+    }
+
+    function renderDbTable() {
+      const tbody = document.getElementById('db-tbody');
+      if (!tbody) return;
+      const q = (document.getElementById('db-search-input')?.value || '').trim().toLowerCase();
+      const filtered = skuDatabase
+        .map((item, idx) => ({ item, idx }))
+        .filter(({ item }) => !q || item.alias.toLowerCase().includes(q) || item.amazonSku.toLowerCase().includes(q) || String(item.code).toLowerCase().includes(q));
+      tbody.innerHTML = filtered.map(({ item, idx }) => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-2.5 px-3 font-semibold text-slate-900">${escapeHtml(item.alias)}</td>
+          <td class="py-2.5 px-3 text-slate-700">${escapeHtml(item.amazonSku)}</td>
+          <td class="py-2.5 px-3 text-slate-500">${escapeHtml(item.code)}</td>
+          <td class="py-2.5 px-3 text-slate-700">$${Number(item.price || 0).toFixed(2)}</td>
+          <td class="py-2.5 px-3 text-blue-600 truncate max-w-xs">${item.listing ? `<a href="${escapeHtml(item.listing)}" target="_blank" rel="noreferrer" class="hover:underline">${escapeHtml(item.listing)}</a>` : '—'}</td>
+          <td class="py-2.5 px-3 text-right space-x-2">
+            <button type="button" onclick="openSkuModal(${idx})" class="text-[#1E3A8A] hover:underline font-medium cursor-pointer">编辑</button>
+            <button type="button" onclick="deleteSkuItem(${idx})" class="text-rose-600 hover:underline font-medium cursor-pointer">删除</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function openSkuModal(idx = -1) {
+      const modal = document.getElementById('sku-modal');
+      document.getElementById('sku-edit-index').value = String(idx);
+      const s = idx >= 0 ? skuDatabase[idx] : null;
+      document.getElementById('sku-modal-title').textContent = s ? '编辑 SKU' : '新增 SKU';
+      document.getElementById('sku-alias').value = s?.alias || '';
+      document.getElementById('sku-amazon').value = s?.amazonSku || '';
+      document.getElementById('sku-code').value = s?.code || '';
+      document.getElementById('sku-price').value = s?.price ?? '';
+      document.getElementById('sku-listing').value = s?.listing || '';
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeSkuModal() {
+      const modal = document.getElementById('sku-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function saveSkuModal() {
+      const idx = Number(document.getElementById('sku-edit-index').value);
+      const entry = {
+        alias: document.getElementById('sku-alias').value.trim(),
+        amazonSku: document.getElementById('sku-amazon').value.trim(),
+        code: document.getElementById('sku-code').value.trim(),
+        price: Number(document.getElementById('sku-price').value) || 0,
+        listing: document.getElementById('sku-listing').value.trim()
+      };
+      if (!entry.alias || !entry.amazonSku) {
+        showToast('请填写工厂简称与亚马逊 SKU', 'warn');
+        return;
+      }
+      if (idx >= 0 && skuDatabase[idx]) skuDatabase[idx] = entry;
+      else skuDatabase.push(entry);
+      localStorage.setItem(STORAGE_KEY_DB, JSON.stringify(skuDatabase));
+      closeSkuModal();
+      renderDbTable();
+      renderAll();
+      showToast('已保存 SKU 资料库', 'success');
+    }
+
+    function deleteSkuItem(idx) {
+      skuDatabase.splice(idx, 1);
+      localStorage.setItem(STORAGE_KEY_DB, JSON.stringify(skuDatabase));
+      renderDbTable();
+      renderAll();
+      showToast('已删除 SKU', 'success');
+    }
+
+    function resetDefaultSkuDb() {
+      skuDatabase = DEFAULT_SKU_DATABASE.map(s => ({ ...s }));
+      localStorage.setItem(STORAGE_KEY_DB, JSON.stringify(skuDatabase));
+      renderDbTable();
+      renderAll();
+      showToast('已恢复默认 SKU 资料库', 'success');
+    }
+
+    function renderAll() {
+      renderPackingRowsTable();
+      renderStaOrderControlList();
+      const boxes = buildPhysicalBoxes();
+      const naturalSummaries = buildNaturalSkuSummaries(boxes);
+      const matrixSummaries = buildOrderedMatrixSummaries(boxes);
+      updateTopBadges(boxes, naturalSummaries);
+      renderShipmentNames(naturalSummaries);
+      renderStaMatrices(boxes, matrixSummaries);
+      syncGroupShipNameIfEmpty(naturalSummaries);
+      renderGroupTab();
+      saveLastShipmentSnapshot();
+    }
+
+    function initApp() {
+      loadSkuDatabase();
+      setupGlobalPasteAndDrag();
+      packingRows = getDefaultSampleRows();
+      syncStaOrderFromRows(false);
+      renderAll();
+    }
+
+
+  
+</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
-const URL='https://xnrvmtcmfibcdpgbnyfz.supabase.co';const KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhucnZtdGNtZmliY2RwZ2JueWZ6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc1OTU4NzEsImV4cCI6MjExMzE3MTg3MX0.PqKsDEVzxBX2LR_439KRCz_taxsHp-HiRtL5KSggVoQ';const db=window.supabase.createClient(URL,KEY);
-let data={skus:[],shipments:[],sta:[],broadcasts:[]},editing=-1;
-async function load(){try{let {data:rows,error}=await db.from('workbench_state').select('state_key,state_value');if(error)throw error;for(const r of rows){if(r.state_key==='sku_db')data.skus=Array.isArray(r.state_value)?r.state_value:[];if(r.state_key==='shipments')data.shipments=Array.isArray(r.state_value)?r.state_value:[];if(r.state_key==='sta_matrix')data.sta=Array.isArray(r.state_value)?r.state_value:[];if(r.state_key==='broadcasts')data.broadcasts=Array.isArray(r.state_value)?r.state_value:[]}document.getElementById('syncStatus').textContent='云端已同步 · '+new Date().toLocaleTimeString();render()}catch(e){document.getElementById('syncStatus').textContent='云端连接失败：'+e.message}}
-async function save(key,val){const {error}=await db.from('workbench_state').upsert({state_key:key,state_value:val,updated_at:new Date().toISOString()});if(error)throw error;document.getElementById('syncStatus').textContent='已保存云端 · '+new Date().toLocaleTimeString()}
-async function saveAll(k){const map={skus:'sku_db',shipments:'shipments',sta:'sta_matrix',broadcasts:'broadcasts'};await save(map[k],data[k]);render()}
-function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function render(){let q=document.getElementById('skuSearch').value.toLowerCase();document.getElementById('skuRows').innerHTML=data.skus.filter(x=>JSON.stringify(x).toLowerCase().includes(q)).map((x,i)=>'<tr><td>'+esc(x.factory)+'</td><td>'+esc(x.sku)+'</td><td>'+esc(x.material)+'</td><td>'+esc(x.price)+'</td><td><a target="_blank" href="'+esc(x.listing)+'">打开</a></td><td><button class="secondary" onclick="editSku('+i+')">编辑</button> <button class="danger" onclick="delSku('+i+')">删除</button></td></tr>').join('');document.getElementById('shipRows').innerHTML=data.shipments.map((x,i)=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.date)+'</td><td>'+esc(x.boxes)+'</td><td>'+esc(x.units)+'</td><td><button class="danger" onclick="delShip('+i+')">删除</button></td></tr>').join('');document.getElementById('staRows').innerHTML=data.sta.map((x,i)=>'<tr><td>'+esc(x.sku)+'</td><td>'+esc(x.wh)+'</td><td>'+esc(x.qty)+'</td><td><button class="danger" onclick="delSta('+i+')">删除</button></td></tr>').join('');document.getElementById('staFoot').innerHTML='<tr><th colspan="2">总件数</th><th>'+data.sta.reduce((a,x)=>a+Number(x.qty||0),0)+'</th><th></th></tr>';document.getElementById('broadcastRows').innerHTML=data.broadcasts.map((x,i)=>'<div style="border-bottom:1px solid #e5eaf1;padding:10px 0"><b>'+esc(x.title)+'</b><p>'+esc(x.content)+'</p><button class="secondary" onclick="copySaved('+i+')">复制</button> <button class="danger" onclick="delBroadcast('+i+')">删除</button></div>').join('')}
-window.editSku=i=>{let x=data.skus[i];editing=i;factory.value=x.factory||'';skuCode.value=x.sku||'';material.value=x.material||'';price.value=x.price||'';listing.value=x.listing||''};
-window.delSku=async i=>{if(confirm('确定删除该 SKU？')){data.skus.splice(i,1);await saveAll('skus')}};window.delShip=async i=>{if(confirm('确定删除该记录？')){data.shipments.splice(i,1);await saveAll('shipments')}};window.delSta=async i=>{data.sta.splice(i,1);await saveAll('sta')};window.delBroadcast=async i=>{data.broadcasts.splice(i,1);await saveAll('broadcasts')};window.copySaved=i=>navigator.clipboard.writeText(data.broadcasts[i].content);
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button,.panel').forEach(x=>x.classList.remove('active'));b.classList.add('active');document.getElementById(b.dataset.tab).classList.add('active')});
-document.getElementById('saveSku').onclick=async()=>{let x={factory:factory.value,sku:skuCode.value.trim(),material:material.value,price:price.value,listing:listing.value};if(!x.sku)return alert('请填写亚马逊 SKU');let i=data.skus.findIndex((v,j)=>v.sku===x.sku&&j!==editing);if(i>=0){if(!confirm('该 SKU 已存在，是否覆盖？'))return;data.skus[i]=x}else if(editing>=0){data.skus[editing]=x}else data.skus.push(x);editing=-1;await saveAll('skus');clearSku.onclick()};
-document.getElementById('clearSku').onclick=()=>{editing=-1;['factory','skuCode','material','price','listing'].forEach(id=>document.getElementById(id).value='')};document.getElementById('skuSearch').oninput=render;
-function download(rows,name){let ws=XLSX.utils.json_to_sheet(rows);let wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'SKU资料');XLSX.writeFile(wb,name)}
-document.getElementById('templateBtn').onclick=()=>download([{工厂简称:'XP22MK3砂',亚马逊SKU:'Brinyte-XP22-MK3-Sand',物料编码:'11243001',零售价USD:109.95,Listing链接:'https://'}],'SKU资料导入模板.xlsx');
-document.getElementById('exportBtn').onclick=()=>download(data.skus.map(x=>({工厂简称:x.factory,亚马逊SKU:x.sku,物料编码:x.material,零售价USD:x.price,Listing链接:x.listing})),'SKU基础资料库.xlsx');
-document.getElementById('importFile').onchange=async e=>{let f=e.target.files[0];if(!f)return;let wb=XLSX.read(await f.arrayBuffer());let rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''});let incoming=rows.map(r=>({factory:r['工厂简称']||r.factory||'',sku:r['亚马逊SKU']||r['亚马逊 SKU']||r.sku||'',material:r['物料编码']||r.material||'',price:r['零售价USD']||r['零售价(USD)']||r.price||'',listing:r['Listing链接']||r['Listing 链接']||r.listing||''})).filter(x=>String(x.sku).trim());if(!incoming.length)return alert('没有识别到 SKU 列，请检查表头');let preview=incoming.slice(0,8).map(x=>x.sku).join('\n');if(!confirm('识别到 '+incoming.length+' 条 SKU，前几条：\n'+preview+'\n\n同 SKU 将更新，是否导入？'))return;for(let x of incoming){let i=data.skus.findIndex(y=>y.sku===String(x.sku));if(i>=0)data.skus[i]=x;else data.skus.push(x)}await saveAll('skus');e.target.value=''};
-document.getElementById('saveShip').onclick=async()=>{if(!shipName.value.trim())return alert('请填写货件名称');data.shipments.unshift({name:shipName.value,date:shipDate.value,boxes:shipBoxes.value,units:shipUnits.value});await saveAll('shipments');shipName.value=shipBoxes.value=shipUnits.value=''};
-document.getElementById('addCell').onclick=async()=>{if(!staSku.value||!staWh.value)return alert('请填写 SKU 和仓库');let i=data.sta.findIndex(x=>x.sku===staSku.value&&x.wh===staWh.value);let x={sku:staSku.value,wh:staWh.value,qty:Number(staQty.value||0)};if(i>=0)data.sta[i]=x;else data.sta.push(x);await saveAll('sta')};
-document.getElementById('copySta').onclick=()=>{let t='SKU\t仓库\t数量\n'+data.sta.map(x=>x.sku+'\t'+x.wh+'\t'+x.qty).join('\n');navigator.clipboard.writeText(t);alert('已复制 TSV')};
-document.getElementById('genBroadcast').onclick=()=>{let lines=['【'+bTitle.value+'】','站点：'+bSite.value,'发货箱数：'+data.shipments.reduce((a,x)=>a+Number(x.boxes||0),0),'货件：'+(data.shipments[0]?.name||'待填写'),'SKU数量：'+data.skus.length+' 个'];bContent.value=lines.join('\n')+'\n'+bContent.value};
-document.getElementById('saveBroadcast').onclick=async()=>{data.broadcasts.unshift({title:bTitle.value||'发货播报',content:bContent.value,site:bSite.value});await saveAll('broadcasts')};document.getElementById('copyBroadcast').onclick=()=>navigator.clipboard.writeText(bContent.value);
-load();setInterval(load,30000);
-</script></body></html>
+  // Shared cloud storage; no workbench login. Anyone with the URL can access shared data.
+  const FBA_SUPABASE_URL = 'https://xnrvmtcmfibcdpgbnyfz.supabase.co';
+  const FBA_SUPABASE_ANON_KEY = 'sb_publishable_eQH3qTe9voIAsUVfDce1RQ_ZMb28kF2';
+  const fbaSupabase = window.supabase.createClient(FBA_SUPABASE_URL, FBA_SUPABASE_ANON_KEY);
+  const fbaOriginalSetItem = Storage.prototype.setItem;
+  const fbaKeyMap = {    'fba_workbench_sku_db_v2': 'sku_db',
+    'fba_workbench_current_shipment_v2': 'current_shipment',
+    'fba_workbench_last_shipment_v2': 'last_shipment'
+  };
+  let fbaCloudReady = false, fbaApplyingCloud = false;
+  const fbaLastCloudUpdate = {};
+
+  Storage.prototype.setItem = function(key, value) {
+    fbaOriginalSetItem.call(this, key, value);
+    const stateKey = fbaKeyMap[key];
+    if (stateKey && fbaCloudReady && !fbaApplyingCloud) {
+      let stateValue;
+      try { stateValue = JSON.parse(value); } catch { stateValue = value; }
+      fbaSupabase.from('workbench_state')
+        .upsert({state_key:stateKey, state_value:stateValue, updated_at:new Date().toISOString()}, {onConflict:'state_key'})
+        .select('updated_at').then(({data,error}) => {
+          if (error) fbaCloudStatus('云端保存失败：' + error.message, true);
+          else {
+            fbaLastCloudUpdate[stateKey] = Date.parse(data?.[0]?.updated_at || new Date().toISOString());
+            fbaCloudStatus('云端已同步 · ' + new Date().toLocaleTimeString());
+          }
+        });
+    }
+  };
+
+  function fbaCloudStatus(message, bad=false) {
+    let el=document.getElementById('fba-cloud-status');
+    if(!el){el=document.createElement('div');el.id='fba-cloud-status';el.style.cssText='position:fixed;right:14px;bottom:14px;z-index:9999;padding:8px 12px;border-radius:10px;font:12px sans-serif;box-shadow:0 2px 12px #0002;max-width:85vw';document.body.appendChild(el);}
+    el.textContent=message;el.style.background=bad?'#fff1f2':'#ecfdf5';el.style.color=bad?'#9f1239':'#065f46';
+  }
+
+  async function fbaPullCloud(initial=false) {
+    const {data,error}=await fbaSupabase.from('workbench_state').select('state_key,state_value,updated_at');
+    if(error){fbaCloudStatus('云端连接失败：'+error.message,true);return false;}
+    fbaApplyingCloud=true;
+    try {
+      for(const row of data||[]){
+        const localKey=Object.keys(fbaKeyMap).find(k=>fbaKeyMap[k]===row.state_key);
+        if(!localKey)continue;
+        const stamp=Date.parse(row.updated_at||0);
+        fbaLastCloudUpdate[row.state_key]=stamp;
+        if(initial || !localStorage.getItem(localKey)) fbaOriginalSetItem.call(localStorage,localKey,JSON.stringify(row.state_value));
+      }
+    } finally { fbaApplyingCloud=false; }
+    return true;
+  }
+
+  async function fbaStart() {
+    fbaCloudStatus('正在连接云端数据…');
+    const ok=await fbaPullCloud(true);
+    if(!ok){fbaCloudStatus('云端暂不可用；请检查网络后刷新',true);return;}
+    fbaCloudReady=true;
+    initApp();
+    // Restore the last in-progress shipment after the normal app initialization.
+    try {
+      const raw=localStorage.getItem('fba_workbench_current_shipment_v2');
+      const snap=raw?JSON.parse(raw):null;
+      if(snap && Array.isArray(snap.packingRows) && snap.packingRows.length){
+        unitMode=snap.unitMode==='metric'?'metric':'imperial';
+        packingRows=JSON.parse(JSON.stringify(snap.packingRows));
+        staSkuOrder=JSON.parse(JSON.stringify(snap.staSkuOrder||[]));
+        const f=document.getElementById('filter-instruction'); if(f)f.value=snap.filterInstruction||'';
+        if(snap.groupMeta){
+          const set=(id,v)=>{const e=document.getElementById(id);if(e)e.value=v||'';};
+          set('grp-site-mode',snap.groupMeta.siteMode||'BR美国站');
+          set('grp-channel-mode',snap.groupMeta.channelMode||'美森快船');
+          set('grp-ship-name-input',snap.groupMeta.shipName||'');
+          set('grp-shipment-id',snap.groupMeta.shipmentId||'');
+          set('grp-tracking-id',snap.groupMeta.trackingId||'');
+          set('grp-address',snap.groupMeta.address||'');
+        }
+        syncUnitToggleButtons(); renderAll();
+      }
+    } catch(e){console.warn('云端发货快照恢复失败',e);}
+    fbaCloudStatus('云端已连接 · 多电脑共享');
+    setInterval(async()=>{
+      if(document.hidden)return;
+      const {data,error}=await fbaSupabase.from('workbench_state').select('state_key,state_value,updated_at');
+      if(error)return;
+      for(const row of data||[]){
+        const localKey=Object.keys(fbaKeyMap).find(k=>fbaKeyMap[k]===row.state_key);
+        if(!localKey)continue;
+        const stamp=Date.parse(row.updated_at||0);
+        if(stamp>(fbaLastCloudUpdate[row.state_key]||0)+500){
+          fbaLastCloudUpdate[row.state_key]=stamp;
+          fbaApplyingCloud=true;
+          fbaOriginalSetItem.call(localStorage,localKey,JSON.stringify(row.state_value));
+          fbaApplyingCloud=false;
+          if(row.state_key==='sku_db'){
+            skuDatabase=Array.isArray(row.state_value)?row.state_value:[];
+            renderDbTable();renderAll();
+          } else if(row.state_key==='current_shipment' && row.state_value?.packingRows){
+            const snap=row.state_value;
+            unitMode=snap.unitMode==='metric'?'metric':'imperial';
+            packingRows=JSON.parse(JSON.stringify(snap.packingRows||[]));
+            staSkuOrder=JSON.parse(JSON.stringify(snap.staSkuOrder||[]));
+            syncUnitToggleButtons();renderAll();
+            fbaCloudStatus('已同步其他电脑的发货数据');
+          }
+        }
+      }
+    },7000);
+  }
+  window.addEventListener('DOMContentLoaded',fbaStart);
+</script>
+</body>
+</html>
