@@ -1,5 +1,5 @@
 # FBA Shipping Workbench
 
-A browser-based FBA shipping helper with shared Supabase state and Excel SKU import/export.
+Full original FBA shipping workbench with shared Supabase data, SKU Excel import/export, packing matrix and broadcast generator.
 
-GitHub Pages deployment is configured in `.github/workflows/deploy.yml`.
+Deployment via GitHub Pages Actions.
