@@ -831,13 +831,62 @@
       ];
     }
 
-    function runFactoryOcrExtraction() {
-      packingRows = getDefaultSampleRows();
-      if (staSkuOrder.length === 0) syncStaOrderFromRows(true);
-      renderAll();
-      showToast('已识别工厂装箱单并填入明细', 'success');
+    function ocrStatus(message) { const el = document.getElementById('ocr-status'); if (el) el.textContent = message; }
+    function saveOcrKey() {
+      const key = (document.getElementById('ocr-key-input')?.value || '').trim();
+      if (!key) { ocrStatus('请先粘贴 Gemini API Key。'); return; }
+      sessionStorage.setItem('fba_gemini_api_key', key);
+      ocrStatus('密钥已保存在当前浏览器会话，不会同步到云端。');
     }
-
+    function normalizeOcrAlias(value) {
+      return String(value || '').trim().replace(/[\\s　_-]/g, '').replace(/简红/g, '筒红').replace(/简绿/g, '筒绿').replace(/KL52IR/gi, 'KL52-IR').replace(/MX22MK3/g, 'XP22MK3');
+    }
+    function resolveOcrSku(alias) {
+      const norm = normalizeOcrAlias(alias).toLowerCase();
+      const found = skuDatabase.filter(s => normalizeOcrAlias(s.alias).toLowerCase() === norm || normalizeOcrAlias(s.amazonSku).toLowerCase() === norm);
+      return found.length === 1 ? found[0] : null;
+    }
+    async function runFactoryOcrExtraction() {
+      const image = zoneImages.factory;
+      if (!image || !image.base64) { showToast('请先上传或粘贴工厂装箱单图片', 'warn'); return; }
+      const filterInstruction = (document.getElementById('filter-instruction')?.value || '').trim();
+      if (!filterInstruction) { ocrStatus('请先填写本次实际出货 SKU、箱数或原箱号。'); showToast('请先填写本次出货筛选指令', 'warn'); return; }
+      const key = sessionStorage.getItem('fba_gemini_api_key') || (document.getElementById('ocr-key-input')?.value || '').trim();
+      if (!key) { ocrStatus('请先设置 Gemini API Key。'); showToast('未设置识图密钥', 'warn'); return; }
+      const btn = document.querySelector('button[onclick="runFactoryOcrExtraction()"]');
+      if (btn) { btn.disabled = true; btn.textContent = 'AI 正在按本次出货指令识别…'; }
+      ocrStatus('正在识别图片，并严格按本次出货筛选指令筛选 SKU、原箱号、箱数和单箱件数…');
+      const skuList = skuDatabase.map(s => s.alias + '（' + s.amazonSku + '）').join('\n');
+      const prompt = '你是严格的FBA工厂装箱单识别和出货筛选引擎。必须依据图片原文，不得使用示例数据，不得猜测或虚构。\n' +
+        'SKU对照库（只允许使用这些标准简称和Amazon SKU）：\n' + skuList + '\n' +
+        '本次出货筛选指令：' + filterInstruction + '\n' +
+        '规则：1. 先读出有效装箱行，再只输出指令要求的SKU、原箱号和箱数，未要求的SKU不输出。2. 整行划掉或作废的记录忽略；被划掉字段有明确重写值时采用新值。3. 指定原箱号必须按原箱号定位；指定SKU箱数不得超过图片可确认数量。4. KL52MAX筒红可能手写成简红；XP22MK3砂可能误写MX22MK3砂；KL52IR对应KL52-IR；无法唯一匹配时不得猜。5. 通常=62表示单箱62件；只有原单明确写多箱总数才拆分。6. 混装箱多SKU分行，同箱首行mixed=false、boxCount=1并保留真实重量尺寸，后续行mixed=true、boxCount=0且重量尺寸为0。7. 尺寸顺序长宽高，重量kg，尺寸cm。8. 箱号、SKU、件数、重量或尺寸无法确认，必须status=needs_review且rows为空。9. 只有全部筛选条件有图片依据才status=ok。\n' +
+        '只返回JSON：{"status":"ok或needs_review","issues":["核对问题"],"rows":[{"mixed":false,"boxLabel":"原箱号","boxCount":1,"alias":"标准简称","amazonSku":"准确SKU","qtyPerBox":62,"weightKg":21.1,"l":56,"w":48,"h":33,"evidence":"图片原文依据"}]}。没有符合条件的记录也返回needs_review和空rows。';
+      try {
+        const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(key);
+        const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: image.mime, data: image.base64 } }] }], generationConfig: { responseMimeType: 'application/json' } }) });
+        const data = await response.json();
+        if (!response.ok) throw new Error((data.error && data.error.message) || ('Gemini请求失败 HTTP ' + response.status));
+        const raw = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
+        if (!raw) throw new Error('模型没有返回识别内容');
+        const result = JSON.parse(raw);
+        if (result.status !== 'ok' || !Array.isArray(result.rows) || !result.rows.length) {
+          const issues = Array.isArray(result.issues) ? result.issues : ['识别结果存在不确定项'];
+          ocrStatus('未写入明细，需要核对：' + issues.join('；')); showToast('识别存在不确定项，已暂停自动填入', 'warn'); return;
+        }
+        const mapped = result.rows.map(row => {
+          const match = resolveOcrSku(row.alias);
+          if (!match || match.amazonSku !== String(row.amazonSku || '').trim()) throw new Error('SKU映射不确定：' + row.alias + ' / ' + row.amazonSku);
+          const mixed = !!row.mixed;
+          return { id: 'ocr_' + Math.random().toString(36).slice(2,10), mixed, boxLabel: String(row.boxLabel || ''), boxCount: mixed ? 0 : Number(row.boxCount) || 0, alias: match.alias, amazonSku: match.amazonSku, skuConfirmed: false, qtyPerBox: Number(row.qtyPerBox) || 0, weightKg: mixed ? 0 : Number(row.weightKg) || 0, l: mixed ? 0 : Number(row.l) || 0, w: mixed ? 0 : Number(row.w) || 0, h: mixed ? 0 : Number(row.h) || 0 };
+        });
+        if (mapped[0]) mapped[0].mixed = false;
+        packingRows = mapped; syncStaOrderFromRows(false); renderAll();
+        ocrStatus('已按本次出货筛选指令提取 ' + mapped.length + ' 行。请核对箱号、数量和箱规后再导出。');
+        showToast('已按本次出货筛选指令识别，请核对结果', 'success');
+      } catch (err) { console.error(err); ocrStatus('识别失败：' + err.message); showToast('识图失败：' + err.message, 'error'); }
+      finally { if (btn) { btn.disabled = false; btn.textContent = '✨ AI 智能识别工厂装箱单'; } }
+    }
     function runAmazonOcrExtraction() {
       const base = packingRows.length > 0 ? packingRows : getDefaultSampleRows();
       const seen = new Set();
