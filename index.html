@@ -837,6 +837,7 @@
       await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'; script.onload = resolve; script.onerror = () => reject(new Error('OCR组件加载失败，请检查网络后刷新页面')); document.head.appendChild(script); });
       if (!window.Tesseract) throw new Error('本地OCR组件不可用'); return window.Tesseract;
     }
+    function normalizeOcrAlias(value) { return String(value || '').trim().replace(/[\\s　_-]/g, '').replace(/简红/g, '筒红').replace(/简绿/g, '筒绿').replace(/KL52IR/gi, 'KL52-IR').replace(/MX22MK3/g, 'XP22MK3'); }
     function extractInstructionKeywords(instruction) {
       const normalized = normalizeOcrAlias(instruction).toLowerCase();
       return skuDatabase.filter(s => normalized.includes(normalizeOcrAlias(s.alias).toLowerCase()) || normalized.includes(normalizeOcrAlias(s.amazonSku).toLowerCase()));
