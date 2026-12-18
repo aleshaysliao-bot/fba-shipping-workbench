@@ -837,7 +837,7 @@
       await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'; script.onload = resolve; script.onerror = () => reject(new Error('OCR组件加载失败，请检查网络后刷新页面')); document.head.appendChild(script); });
       if (!window.Tesseract) throw new Error('本地OCR组件不可用'); return window.Tesseract;
     }
-    function normalizeOcrAlias(value) { return String(value || '').trim().replace(/[\\s　_-]/g, '').replace(/简红/g, '筒红').replace(/简绿/g, '筒绿').replace(/KL52IR/gi, 'KL52-IR').replace(/MX22MK3/g, 'XP22MK3'); }
+    function normalizeOcrAlias(value) { return String(value || '').trim().replace(/[\s　_-]/g, '').replace(/简红/g, '筒红').replace(/简绿/g, '筒绿').replace(/KL52IR/gi, 'KL52-IR').replace(/MX22MK3/g, 'XP22MK3'); }
     function extractInstructionKeywords(instruction) {
       const normalized = normalizeOcrAlias(instruction).toLowerCase();
       return skuDatabase.filter(s => normalized.includes(normalizeOcrAlias(s.alias).toLowerCase()) || normalized.includes(normalizeOcrAlias(s.amazonSku).toLowerCase()));
@@ -855,12 +855,12 @@
         const result = await Tesseract.recognize('data:' + image.mime + ';base64,' + image.base64, 'chi_sim+eng', { logger: m => { if (m.status === 'recognizing text') ocrStatus('本地识图中：' + Math.round((m.progress || 0) * 100) + '%'); } });
         const raw = String(result.data?.text || '').trim();
         const output = document.getElementById('factory-ocr-text'); if (output) output.value = raw;
-        const lines = raw.split(/\\r?\\n/).map(x => x.trim()).filter(Boolean);
+        const lines = raw.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
         const matchedSkus = extractInstructionKeywords(instruction);
         const normalizedInstruction = normalizeOcrAlias(instruction).toLowerCase();
         const filtered = matchedSkus.length ? lines.filter(line => matchedSkus.some(s => { const a=normalizeOcrAlias(s.alias).toLowerCase(); const k=normalizeOcrAlias(s.amazonSku).toLowerCase(); const n=normalizeOcrAlias(line).toLowerCase(); return n.includes(a) || n.includes(k) || (a.includes('xp22mk3') && n.includes('xp22mk3')) || (a.includes('kl52') && n.includes('kl52')); })) : lines;
-        const note = matchedSkus.length ? ('筛选指令中识别到SKU：' + matchedSkus.map(s => s.alias).join('、') + '。候选原文行：\\n' + (filtered.join('\\n') || '未找到明确匹配行。')) : '筛选指令中的SKU未能与基础资料库唯一匹配，请检查简称或先更新SKU资料库。';
-        ocrStatus('本地 OCR 完成。以下仅为文字识别和候选行，不会自动填入出货明细；请核对原图中的箱号、数量、划线和箱规。\\n' + note);
+        const note = matchedSkus.length ? ('筛选指令中识别到SKU：' + matchedSkus.map(s => s.alias).join('、') + '。候选原文行：\n' + (filtered.join('\n') || '未找到明确匹配行。')) : '筛选指令中的SKU未能与基础资料库唯一匹配，请检查简称或先更新SKU资料库。';
+        ocrStatus('本地 OCR 完成。以下仅为文字识别和候选行，不会自动填入出货明细；请核对原图中的箱号、数量、划线和箱规。\n' + note);
         showToast('本地识图完成，请核对原文和筛选候选', 'success');
       } catch (err) { console.error(err); ocrStatus('识图失败：' + err.message); showToast('本地识图失败：' + err.message, 'error'); }
       finally { if (btn) { btn.disabled = false; btn.textContent = '✨ AI 智能识别工厂装箱单'; } }
