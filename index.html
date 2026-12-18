@@ -120,7 +120,7 @@
                ondragover="handleDragOver(event, 'factory')"
                ondragleave="handleDragLeave(event, 'factory')"
                ondrop="handleDrop(event, 'factory')"
-               onclick="document.getElementById('input-factory-file').click()"
+               onclick="if(event.target.id!=='input-factory-file') document.getElementById('input-factory-file').click()"
                class="border-2 border-dashed border-slate-300 rounded-2xl p-4 text-center cursor-pointer hover:border-[#1E3A8A] hover:bg-blue-50/40 transition relative overflow-hidden">
             <input id="input-factory-file" type="file" accept="image/*" class="hidden" onchange="handleFileInput(event, 'factory')" />
             <img id="factory-image-preview" alt="工厂装箱单预览" class="hidden max-h-44 mx-auto rounded-xl object-contain mb-2" />
@@ -158,7 +158,7 @@
                ondragover="handleDragOver(event, 'amazon')"
                ondragleave="handleDragLeave(event, 'amazon')"
                ondrop="handleDrop(event, 'amazon')"
-               onclick="document.getElementById('input-amazon-file').click()"
+               onclick="if(event.target.id!=='input-amazon-file') document.getElementById('input-amazon-file').click()"
                class="border-2 border-dashed border-slate-300 rounded-2xl p-4 text-center cursor-pointer hover:border-amber-500 hover:bg-amber-50/40 transition relative overflow-hidden">
             <input id="input-amazon-file" type="file" accept="image/*" class="hidden" onchange="handleFileInput(event, 'amazon')" />
             <img id="amazon-image-preview" alt="亚马逊装箱单预览" class="hidden max-h-44 mx-auto rounded-xl object-contain mb-2" />
